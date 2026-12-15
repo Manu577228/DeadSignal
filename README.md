@@ -1,4 +1,16 @@
-# DEAD SIGNAL
+<div align="center">
+
+# D E A D &nbsp; S I G N A L
+
+### THE LAST FREQUENCY
+
+*One dying station. One surviving intelligence. One irreversible choice.*
+
+[**ENTER THE CHAMBER**](https://dead-signal-nova.onrender.com) · [Engineering handover](HANDOVER.md)
+
+![CI](https://github.com/Manu577228/DeadSignal/actions/workflows/ci.yml/badge.svg)
+
+</div>
 
 **The last frequency** · An interactive science-fiction story in the browser
 
@@ -9,6 +21,24 @@ An orbital station is losing power. A voice called NOVA is still transmitting. F
 ![The amber NOVA core and orbital instruments in the production chamber](docs/chamber.png)
 
 [Phone layout](docs/mobile.png) · [Frequency tuning](docs/tuning.png) · [Latest checks](https://github.com/Manu577228/DeadSignal/actions/workflows/ci.yml) · [Engineering handover](HANDOVER.md)
+
+## Experience
+
+DEAD SIGNAL combines real-time shader art, gesture-controlled frequency tuning, a persistent fictional world and conversational AI. NOVA is not a chatbot pasted onto a game: her dialogue and the mission share the same deterministic state.
+
+| System | Technology |
+| --- | --- |
+| Consciousness chamber | React, Three.js, GLSL, GPU particles |
+| Gesture control | MediaPipe |
+| Conversation | Groq GPT-OSS 20B |
+| Direct voice | Browser speech recognition, Groq Orpheus, browser fallback |
+| Telephone | Twilio ConversationRelay, signed WebSocket |
+| Mission engine | FastAPI, deterministic simulation, revision checks |
+| Persistence | Guest memory or Neon PostgreSQL |
+
+**Direct voice:** awaken NOVA, use Microphone or type a message, review the transcript and select Transmit. No telephone call is needed. Exact commands update the mission directly. AI speech uses Orpheus when configured and browser synthesis otherwise. Microphone recognition depends on browser support.
+
+**Public hosting:** [Render demo](https://dead-signal-nova.onrender.com). The free service may sleep; allow time for a cold start. Hosted AI and telephone features require server-side credentials. Deployment verification is pending.
 
 ## Run locally
 
@@ -84,6 +114,8 @@ flowchart LR
 **Persistence** · In-memory missions disappear on server restart. With PostgreSQL configured, [memory.py](backend/memory.py) creates `nova_sessions` at startup and saves world state, the last 12 conversation messages and a revision for concurrent updates. The database role needs permission to create and update this table. Both memory adapters compare revisions on write, so a slow model reply cannot silently overwrite a newer browser action. Linked call transcripts are retained with the mission.
 
 ## Optional configuration
+
+The browser dialogue API shares the mission cookie and revision checks. Set `NOVA_TTS_VOICE` to select an Orpheus voice (default `hannah`).
 
 Skip this section for browser-only play. Copy [backend/.env.example](backend/.env.example) to `backend/.env` for the services you want and run the same Uvicorn command with `--env-file .env` from `backend/`. For the public phone number, copy [frontend/.env.example](frontend/.env.example) to `frontend/.env.local` and restart Vite. Keep all secrets on the backend.
 
