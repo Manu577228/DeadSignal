@@ -42,6 +42,7 @@ async def relay(socket: WebSocket):
     last_update = monotonic()
     player = None
     attempts = 0
+    words = dict(zip("zero one two three four five six seven eight nine".split(), "0123456789"))
     memory = socket.app.state.memory
     try:
         while True:
@@ -52,7 +53,7 @@ async def relay(socket: WebSocket):
                     continue
                 if player is None and re.search(r"\bpair\b", prompt, re.I):
                     attempts += 1
-                    digits = re.sub(r"\D", "", prompt)
+                    digits = "".join(words.get(w, w) for w in re.findall(r"[a-z]+|[0-9]+", prompt.lower()) if w in words or w.isdigit())
                     player = redeem(digits) if attempts <= 3 else None
                     if player:
                         reply = "Mission linked. I can sense your signal."
@@ -62,7 +63,7 @@ async def relay(socket: WebSocket):
                     continue
                 if player:
                     if memory:
-                        world, history, revision = await memory.load(player)
+                        world, history, revision = await memory.load(player, create=False)
                     elif player in sessions:
                         saved, updated = sessions[player]
                         world = evolve(saved, max(0, time()-updated))
@@ -72,6 +73,7 @@ async def relay(socket: WebSocket):
                 if not player:
                     world = evolve(world, now - last_update)
                 last_update = now
+                previous = world
                 try:
                     reply, world = await respond(prompt, world, history)
                     history = (history + [{"role":"user","content":prompt[:2000]}, {"role":"assistant","content":reply}])[-12:]
@@ -79,8 +81,11 @@ async def relay(socket: WebSocket):
                         if memory:
                             await memory.save(player, world, history, revision)
                         else:
+                            if sessions[player][0] != saved or sessions[player][1] != updated:
+                                raise RuntimeError("Concurrent mission update")
                             sessions[player] = (world, time())
                 except Exception:
+                    world = previous
                     logging.getLogger(__name__).warning("NOVA response failed")
                     reply = "The signal is unstable. Please try again."
                 if player:
