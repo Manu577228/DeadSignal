@@ -169,9 +169,14 @@ async def converse(socket, prompts, link):
 async def relay(socket: WebSocket):
     token, base = config()
     signature = socket.headers.get("x-twilio-signature", "")
-    if not token or not base.startswith("https://") or not RequestValidator(token).validate(
-        base + "/twilio/relay", {}, signature
+    # Twilio may sign the WSS handshake URL rather than its HTTPS equivalent.
+    # Its security guidance also documents a trailing-slash variant.
+    urls = [base + "/twilio/relay", "wss://" + base.removeprefix("https://") + "/twilio/relay"]
+    if not token or not base.startswith("https://") or not signature or not any(
+        RequestValidator(token).validate(url + suffix, {}, signature)
+        for url in urls for suffix in ("", "/")
     ):
+        log.warning("NOVA relay signature validation failed (signature present: %s)", bool(signature))
         await socket.close(code=1008)
         return
     await socket.accept()
