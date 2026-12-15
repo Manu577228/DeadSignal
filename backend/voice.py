@@ -1,7 +1,7 @@
 import os
 import logging
 from time import monotonic, time
-from mission import redeem, sessions
+from mission import redeem, sessions, voice_activity
 import re
 from simulation import World, evolve
 from nova import respond
@@ -83,6 +83,8 @@ async def relay(socket: WebSocket):
                 except Exception:
                     logging.getLogger(__name__).warning("NOVA response failed")
                     reply = "The signal is unstable. Please try again."
+                if player:
+                    voice_activity[player] = time() + min(20, max(1, len(reply.split()) / 2.5))
                 await socket.send_json({"type":"text","token":reply,"last":True})
     except WebSocketDisconnect:
         pass
