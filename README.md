@@ -70,7 +70,7 @@ flowchart LR
   ui <-->|HTTP + cookie| api
   phone["Telephone"] <--> twilio["Twilio ConversationRelay"]
   twilio <-->|Webhook + WebSocket| relay
-  relay <-->|Prompt + JSON reply| ai["OpenAI"]
+  relay <-->|Prompt + JSON reply| ai["Groq / OpenAI"]
   classDef gold fill:#24190e,color:#ffcb87,stroke:#f3983e
   classDef cyan fill:#071a20,color:#adf3ff,stroke:#40b6ce
   class scene,rules gold
@@ -92,19 +92,20 @@ Skip this section for browser-only play. Copy [backend/.env.example](backend/.en
 | `DATABASE_URL` | PostgreSQL connection string, including Neon. Leave blank for memory-only play. |
 | `PUBLIC_BASE_URL` | Public HTTPS origin of FastAPI, matching the inbound Twilio URLs. |
 | `TWILIO_AUTH_TOKEN` | Validates the webhook and relay signatures. |
-| `OPENAI_API_KEY` | Enables conversational responses to telephone prompts. |
-| `NOVA_MODEL` | Chat Completions model with JSON output. Defaults to `gpt-4o-mini`. |
+| `GROQ_API_KEY` | Preferred conversational AI provider. |
+| `OPENAI_API_KEY` | Alternative provider when Groq is not configured. |
+| `NOVA_MODEL` | Chat Completions model with JSON output. Defaults to `openai/gpt-oss-20b` with Groq, otherwise `gpt-4o-mini`. |
 | `VITE_NOVA_PHONE` | Public E.164 number for the browser call and pairing controls. Visible to visitors. |
 
 ## Connect a phone
 
-Voice requires a Twilio number with ConversationRelay, an OpenAI key and a public backend with HTTPS and WebSocket support. Provider charges may apply.
+Voice requires a Twilio number with ConversationRelay, a Groq or OpenAI key and a public backend with HTTPS and WebSocket support. Provider charges may apply.
 
 1. Configure the number's incoming voice webhook to **POST** to `https://<your-host>/twilio/voice`. [voice.py](backend/voice.py) returns TwiML directing ConversationRelay to `wss://<your-host>/twilio/relay`. Route these paths to FastAPI and preserve the Twilio signature header.
 2. Start a browser mission, request a pairing code and call NOVA. Say **“pair”** followed by each of the eight digits separately. The code is single-use, expires in two minutes and is replaced if you request another. There are three attempts per call.
 3. After the link is confirmed, try **“reassure NOVA”** and watch the trust reading change. Only one active call can link to a mission at a time. A call without pairing has its own separate world.
 
-[The dialogue adapter](backend/nova.py) sends transcribed prompts, recent history and the current fictional state to OpenAI. To change the mission, the spoken command must match the action the model proposes. Say **align signal**, **reassure NOVA**, **release NOVA**, **preserve NOVA** or **disconnect NOVA**. The check ignores capitalization and a trailing period, question mark or exclamation point.
+[The dialogue adapter](backend/nova.py) sends transcribed prompts, recent history and the current fictional state to the configured AI provider. Exact mission commands execute directly through deterministic world rules without consuming an AI request. Say **align signal**, **reassure NOVA**, **release NOVA**, **preserve NOVA** or **disconnect NOVA**. The check ignores capitalization and a trailing period, question mark or exclamation point.
 
 The browser uses the server's connection state and an estimated speaking interval based on reply length. The instruments visualize state without sampling call audio. Optional ambient sound is synthesized in the browser. A Web Audio analyser measures the local score around 110 Hz to modulate the central light.
 
@@ -129,6 +130,10 @@ npx playwright test
 [Playwright](frontend/e2e/chamber.spec.js) starts a credential-free backend and the Vite production preview. Its desktop and mobile viewport checks read a pixel from the actual WebGL2 canvas, listen for browser errors, exercise each ending and verify session restoration. One test disables WebGL. Another supplies a critical-integrity fixture and exercises the portrait, mission guide and sound controls. Screenshots go to `frontend/test-results`.
 
 [GitHub Actions](.github/workflows/ci.yml) runs the checks on pushes and pull requests and keeps the `nova-chamber` screenshot artifact for seven days. Software-rendered browser checks do not measure native GPU performance. Live provider connections and camera capture require separate checks.
+
+### Local voice integration evidence
+
+A signed public WebSocket simulation through ngrok returned five successful AI replies (mean 0.67 seconds), recalled the first question, and separately redeemed a browser pairing code and held the linked connection for 60 seconds. The browser displayed Linked. These checks did not place telephone calls; final telephone audio reliability and production deployment remain unverified. The tested Groq organization allows 10 requests/minute, so pace conversational tests accordingly.
 
 ## Deployment limits
 
