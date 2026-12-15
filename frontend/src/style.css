@@ -1012,3 +1012,48 @@ dialog small {
     transition: none !important;
   }
 }
+
+/* Final optical finish: CSS-only, no additional render loop. */
+.chamber::before {
+  content: '';
+  position: absolute;
+  inset: 3% -5% 10%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--accent) 12%, transparent), transparent 65%);
+}
+.sphere::after {
+  content: '';
+  position: absolute;
+  inset: 7%;
+  pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 0 36px color-mix(in srgb, var(--accent) 8%, transparent), inset 0 0 24px color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.identity h2 {
+  text-shadow: 0 0 32px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+.primary {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--accent) 72%, white), var(--accent) 65%);
+}
+.active .primary:disabled { background: #27231e; }
+.actions button:not(:disabled) {
+  background: linear-gradient(135deg, #a4dfff0b, transparent);
+}
+.actions button:not(:disabled):hover { background: #6ee6fd14; }
+main[data-mode='Critical'] .sphere::after {
+  border-style: dashed;
+}
+main[data-mode='SILENCE'] .sphere::after { opacity: .15; }
+main[data-mode='LIBERATION'] .sphere::after { opacity: .35; }
+@media (min-width: 981px) {
+  .telemetry {
+    padding: 20px 14px;
+    border-block: 1px solid var(--line);
+    background: linear-gradient(135deg, #8ce7f508, transparent 75%);
+  }
+}
+@media (max-width: 700px) {
+  .sphere { min-width: min(306px, 100vw); }
+}
