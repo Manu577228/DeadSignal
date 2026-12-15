@@ -62,9 +62,24 @@ const vertex = `
     p+=danger*.13*sin(p.zxy*14.+time*3.);
     // Liberation breaks the shell apart into rising currents. Silence sinks
     // into a single edge-on line before fading.
-    p*=1.+release*(.22+seed*.43);
-    p.y+=release*(.85+1.5*rand+.65*sin(time*.57+seed*25.));
-    p.x+=release*.32*sin(p.y*1.8+time);
+    // Six rising helical strands fan out from a common focal point.
+    float rise=fract(turn+time*.082);
+    float h=rise*5.2-2.45;
+    float fan=.08+.72*abs(h-.35);
+    float swirl=h*2.1+band*1.047-time*.46;
+    float spread=fan*(.53+seed*.84)+.19*rand*rand;
+    vec3 freePath=vec3(cos(swirl)*spread,h,sin(swirl)*spread);
+    #ifdef THREAD
+      // A full line crossing the modulo seam would streak across the chamber.
+      freePath.y=turn*5.2-2.45;
+      float k=freePath.y*2.1+band*1.047-time*.46;
+      freePath.xz=vec2(cos(k),sin(k))*(.08+.72*abs(freePath.y-.35))*(.53+seed*.84);
+    #endif
+    #ifdef DUST
+      freePath=p+vec3(0.,sin(time*.46+seed*11.),0.);
+    #endif
+    p=mix(p,freePath,release);
+    energy*=1.+release*.64;
     p.y*=1.-.99*silence;
     p.xz*=1.-.66*silence;
     vec4 mv=modelViewMatrix*vec4(p,1.);

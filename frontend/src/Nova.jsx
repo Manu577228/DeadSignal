@@ -46,8 +46,8 @@ const surfaceFragment = `
     float g=field(u.zxy*4.8+f*.42,-t*.82);
     float threads=.016/(.019+abs(f))+.007/(.012+abs(g));
     float storm=pow(max(.0,.5+.5*sin(10.*f+g*2.+t)),7.);
-    float heat=.045+threads*.92+.19*storm+.24*max(0.,g)+1.8*fresnel;
-    heat*=.65+.95*pow(1.-facing,.6)+.34*activity+.48*sin(wake*3.14159);
+    float heat=.045+threads*.92+.19*storm+.24*max(0.,g)+1.17*fresnel;
+    heat*=.65+.95*pow(1.-facing,.6)+.34*activity+.4*sin(wake*3.14159);
     vec3 ember=vec3(1.65,.47,.062)*heat+vec3(.56,.78,.62)*heat*heat*heat;
     vec3 blue=vec3(.06,.78,1.32)*heat+vec3(.41,.74,.95)*heat*heat;
     vec3 col=mix(ember,blue,max(harmony,(.48*focus+.2*listening)*smoothstep(-.5,.7,g)));
@@ -67,7 +67,7 @@ const radiance = `
     float radius=1.224*(1.-birth*.4)*(1.-max(release,silence));
     float a=atan(p.y,p.x);
     float d=abs(r-radius-.016*sin(a*13.+time));
-    float glow=.48*exp(-d*6.)+.15*exp(-d*2.6);
+    float glow=.41*exp(-d*6.)+.15*exp(-d*2.6);
     glow+=.16*exp(-d*3.)*pow(.5+.5*sin(a*9.+sin(a*18.-time)),3.);
     float point=.025/(.008+r*r)+.12*exp(-r*4.);
     float streak=exp(-abs(p.y)*115.)*exp(-abs(p.x)*1.7);
@@ -78,7 +78,9 @@ const radiance = `
     vec3 light=tint*power+vec3(.96,.67,.28)*power*power*.45;
     light*=1.-smoothstep(2.25,3.,r);
     light=mix(light,vec3(.065,.19,.25)*streak,silence);
-    gl_FragColor=vec4(light*(1.-release),1.);
+    float beacon=exp(-length(vec2(p.x*5.,p.y-.4))*1.35);
+    light=mix(light,vec3(1.,.56,.16)*beacon*.8,release);
+    gl_FragColor=vec4(light,1.);
   }`;
 
 function targets({ world, angle, awakening }) {

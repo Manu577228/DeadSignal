@@ -101,3 +101,39 @@ test('no WebGL still supports a full mission', async ({ page }) => {
   await page.getByRole('button', { name: 'Release' }).click();
   await expect(page.locator('main')).toHaveAttribute('data-mode', 'LIBERATION');
 });
+
+test('portrait, guide, audio control and injected low-integrity state', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  await page.route('**/api/mission?restore=true', (route) =>
+    route.fulfill({
+      json: {
+        trust: 80,
+        integrity: 18,
+        aligned: false,
+        ending: null,
+        speaking: false,
+        linked: false,
+      },
+    }),
+  );
+  await page.goto('/');
+  await expect(page.locator('main')).toHaveAttribute('data-mode', 'Critical');
+  await page.getByRole('button', { name: 'Mission guide' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  const sound = page.getByRole('button', { name: 'Ambient sound' });
+  await sound.click();
+  await expect(sound).toHaveAttribute('aria-pressed', 'true');
+  await sound.click();
+  await expect(sound).toHaveAttribute('aria-pressed', 'false');
+  await page.screenshot({ path: info.outputPath('critical-fixture.png') });
+  await page.getByRole('button', { name: 'View portrait' }).click();
+  await expect(page.locator('.manifestation.visible')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('portrait-fixture.png') });
+  expect(errors).toEqual([]);
+});

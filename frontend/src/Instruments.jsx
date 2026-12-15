@@ -90,7 +90,7 @@ export const Dial = React.memo(function Dial({ angle, active }) {
           </g>
         ))}
       </g>
-      <g className="brass" transform={'rotate(' + (angle - 45) + ')'}>
+      <g className="brass" transform={'rotate(' + angle + ')'}>
         <path d="M0 -307l7 7-7 7-7-7Z" fill="currentColor" />
         <circle cy="-300" r="12" opacity=".5" />
       </g>

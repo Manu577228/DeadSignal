@@ -117,7 +117,7 @@ function Guide() {
   );
 }
 
-function Telemetry({ mission, mode, angle }) {
+function Telemetry({ mission, angle }) {
   const { world, busy, pair, pairCode } = mission;
   const level =
     world?.ending === 'SILENCE'
@@ -146,7 +146,9 @@ function Telemetry({ mission, mode, angle }) {
           <div>
             <Icon name={icon} />
             {label}
-            <output>{value == null ? '—' : Math.floor(value) + '%'}</output>
+            <output>
+              {value == null ? '—' : value > 0 && value < 1 ? '<1%' : Math.floor(value) + '%'}
+            </output>
           </div>
           <div className="meter" aria-hidden="true">
             <i style={{ width: (value ?? 0) + '%' }} />
@@ -212,7 +214,7 @@ function Mission({ mission, start, angle, setAngle, step }) {
                 <em>{endings[ending][0]}.</em>
               ) : (
                 <>
-                  The last<em>frequency.</em>
+                  The last <em>frequency.</em>
                 </>
               )}
             </h1>
@@ -376,7 +378,7 @@ function App() {
             </div>
           </div>
         </section>
-        <Telemetry mission={mission} mode={mode} angle={angle} />
+        <Telemetry mission={mission} angle={angle} />
       </div>
       <footer>
         <div className="connection">
@@ -384,7 +386,10 @@ function App() {
           {loading ? 'Connecting' : error ? 'Check connection' : 'Server online'}
         </div>
         <button
-          onClick={() => setPortrait((p) => !p)}
+          onClick={() => {
+            setPortrait((p) => !p);
+            document.querySelector('.chamber').scrollIntoView({ block: 'nearest' });
+          }}
           aria-pressed={portrait}
           disabled={!!ending || awakening || world?.speaking}
           className="visual"
