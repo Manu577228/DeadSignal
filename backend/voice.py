@@ -64,6 +64,11 @@ async def receive_prompts(socket, prompts, link):
             return 1003
         if not isinstance(event, dict):
             return 1003
+        if event.get("type") == "setup":
+            log.info("NOVA relay setup received")
+        if event.get("type") == "error":
+            code = event.get("code")
+            log.warning("NOVA relay provider error (code=%s)", code if isinstance(code, int) else "unknown")
         if event.get("type") == "interrupt":
             link.speaking_until = 0
         if event.get("type") != "prompt" or event.get("last") is not True:
@@ -76,6 +81,7 @@ async def receive_prompts(socket, prompts, link):
         try:
             prompts.send_nowait(prompt)
         except anyio.WouldBlock:
+            log.warning("NOVA relay prompt queue full")
             return 1008
 
 
@@ -153,8 +159,8 @@ async def converse(socket, prompts, link):
                 world, history = proposed, updated
             except VoiceUnavailable:
                 reply = "My voice service is offline. Continue in your browser."
-            except Exception:
-                log.warning("NOVA response failed")
+            except Exception as exc:
+                log.warning("NOVA response failed: %s", type(exc).__name__)
                 reply = "The signal is unstable. Please try again."
             await send(socket, reply, link if player else None)
 
@@ -180,6 +186,7 @@ async def relay(socket: WebSocket):
         await socket.close(code=1008)
         return
     await socket.accept()
+    log.info("NOVA relay connected")
     link = VoiceLink()
     incoming, outgoing = anyio.create_memory_object_stream(4)
     close_code = None
@@ -189,12 +196,13 @@ async def relay(socket: WebSocket):
                 nonlocal close_code
                 try:
                     close_code = await worker(socket, channel, link)
-                except WebSocketDisconnect:
-                    pass
+                except WebSocketDisconnect as exc:
+                    log.info("NOVA relay peer disconnected (code=%s)", exc.code)
                 finally:
                     group.cancel_scope.cancel()
 
             group.start_soon(run, receive_prompts, incoming)
             group.start_soon(run, converse, outgoing)
     if close_code is not None:
+        log.info("NOVA relay server closing (code=%s)", close_code)
         await socket.close(code=close_code)
