@@ -12,7 +12,7 @@
 
 </div>
 
-**The last frequency** · An interactive science-fiction story in the browser
+**Hackathon project · Interactive science fiction meets stateful conversational AI**
 
 An orbital station is losing power. A voice called NOVA is still transmitting. Find her frequency, earn her trust and decide whether to preserve the connection, set her free or let the channel fall silent.
 
@@ -21,6 +21,10 @@ An orbital station is losing power. A voice called NOVA is still transmitting. F
 ![The amber NOVA core and orbital instruments in the production chamber](docs/chamber.png)
 
 [Phone layout](docs/mobile.png) · [Frequency tuning](docs/tuning.png) · [Latest checks](https://github.com/Manu577228/DeadSignal/actions/workflows/ci.yml) · [Engineering handover](HANDOVER.md)
+
+## Why DEAD SIGNAL
+
+Most conversational experiences stop at a reply. DEAD SIGNAL connects language to a playable world: trust, signal alignment and irreversible choices are governed by deterministic rules rather than model improvisation. The same mission can be controlled through a visual interface or an optional linked telephone call.
 
 ## Experience
 
@@ -38,7 +42,7 @@ DEAD SIGNAL combines real-time shader art, gesture-controlled frequency tuning, 
 
 **Direct voice:** awaken NOVA, use Microphone or type a message, review the transcript and select Transmit. No telephone call is needed. Exact commands update the mission directly. AI speech uses Orpheus when configured and browser synthesis otherwise. Microphone recognition depends on browser support.
 
-**Public hosting:** [Render demo](https://dead-signal-nova.onrender.com). The free service may sleep; allow time for a cold start. Hosted AI and telephone features require server-side credentials. Deployment verification is pending.
+**Public hosting:** [Render demo](https://dead-signal-nova.onrender.com). The free service may sleep; allow time for a cold start. Hosted AI and telephone features require server-side credentials. The initial Render deployment reached live status; the credential-enabled deployment and provider connectivity require separate verification.
 
 ## Run locally
 
@@ -68,6 +72,8 @@ Open [the chamber](http://127.0.0.1:5173/) or the URL Vite prints. [Health](http
 
 ## Play the mission
 
+![Mission journey from awakening to the three endings](docs/mission-flow.svg)
+
 1. Select **Awaken NOVA**. A new mission starts at 100% integrity and 50% trust. The browser receives a seven-day HTTP-only guest cookie.
 2. Select **Reassure** to add 10 trust points, up to 100. Integrity falls by one point per minute, capped at 60 points between saves.
 3. Drag the phase slider to **180°** or focus it and use the arrow keys. Select **Lock frequency** within 172°–188°. FastAPI checks the angle.
@@ -85,27 +91,7 @@ Use **View portrait** to bring the original NOVA artwork into the core and **Sou
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  subgraph Browser
-    input["Slider or MediaPipe"] --> ui["React · useMission"]
-    ui --> scene["Three.js · GLSL"]
-  end
-  subgraph FastAPI
-    api["Mission API"] --> rules["World rules"]
-    relay["Voice relay"] --> rules
-    api <--> store["Guest memory or PostgreSQL"]
-    relay <--> store
-  end
-  ui <-->|HTTP + cookie| api
-  phone["Telephone"] <--> twilio["Twilio ConversationRelay"]
-  twilio <-->|Webhook + WebSocket| relay
-  relay <-->|Prompt + JSON reply| ai["Groq / OpenAI"]
-  classDef gold fill:#24190e,color:#ffcb87,stroke:#f3983e
-  classDef cyan fill:#071a20,color:#adf3ff,stroke:#40b6ce
-  class scene,rules gold
-  class ui,api,relay cyan
-```
+![Systems atlas — browser, mission control, Groq, Twilio, Neon and outcomes](docs/architecture.svg)
 
 **Chamber** · [Nova.jsx](frontend/src/Nova.jsx) and [Orbit.jsx](frontend/src/Orbit.jsx) share a WebGL scene. Shader deformation, particle streams and filaments respond to the mission. The interface supports reduced motion and a fallback when WebGL is unavailable. Vite bundles the fonts locally.
 
@@ -165,7 +151,7 @@ npx playwright test
 
 ### Local voice integration evidence
 
-A signed public WebSocket simulation through ngrok returned five successful AI replies (mean 0.67 seconds), recalled the first question, and separately redeemed a browser pairing code and held the linked connection for 60 seconds. The browser displayed Linked. These checks did not place telephone calls; final telephone audio reliability and production deployment remain unverified. The tested Groq organization allows 10 requests/minute, so pace conversational tests accordingly.
+A signed public WebSocket simulation through ngrok returned five successful AI replies (mean 0.67 seconds), recalled the first question, and separately redeemed a browser pairing code and held the linked connection for 60 seconds. The browser displayed Linked. These checks did not place telephone calls; final telephone audio reliability and credential-enabled production behavior remain unverified. The tested Groq organization allows 10 requests/minute, so pace conversational tests accordingly.
 
 ## Deployment limits
 
