@@ -1,4 +1,8 @@
 import secrets
+import os
+import base64
+import logging
+import httpx
 from dataclasses import asdict, dataclass
 from time import time
 
@@ -168,4 +172,31 @@ async def dialogue(request: Request, body: Dialogue):
         await save(request.app.state.memory, key, proposed, updated, revision)
     except RuntimeError:
         raise HTTPException(409, "Mission changed; retry")
-    return {"reply": reply, "world": snapshot(key, proposed)}
+    audio = await synthesize(reply)
+    return {"reply": reply, "world": snapshot(key, proposed), "audio": audio}
+
+
+async def synthesize(reply):
+    key = os.getenv("GROQ_API_KEY", "").strip()
+    if not key:
+        return None
+    # Orpheus accepts at most 200 characters. Keep the full reply in the UI.
+    spoken = reply.strip()
+    if len(spoken) > 193:
+        spoken = spoken[:192].rsplit(" ", 1)[0].rstrip(",;:") + "."
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            result = await client.post(
+                "https://api.groq.com/openai/v1/audio/speech",
+                headers={"Authorization": "Bearer " + key},
+                json={"model": "canopylabs/orpheus-v1-english",
+                      "voice": os.getenv("NOVA_TTS_VOICE", "hannah"),
+                      "input": "[warm] " + spoken, "response_format": "wav"},
+            )
+            result.raise_for_status()
+            if result.content[:4] != b"RIFF":
+                return None
+            return base64.b64encode(result.content).decode("ascii")
+    except Exception as exc:
+        logging.getLogger(__name__).warning("NOVA speech fallback: %s", type(exc).__name__)
+        return None
