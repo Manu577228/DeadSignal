@@ -123,8 +123,10 @@ function BrowserVoice({ world }) {
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const recognition = useRef(null);
+  const playback = useRef(null);
+  const [voiceMode, setVoiceMode] = useState('');
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  useEffect(() => () => { recognition.current?.abort(); window.speechSynthesis?.cancel(); }, []);
+  useEffect(() => () => { recognition.current?.abort(); playback.current?.pause(); window.speechSynthesis?.cancel(); }, []);
   async function transmit(event) {
     event.preventDefault();
     if (!prompt.trim() || busy || listening) return;
@@ -138,7 +140,20 @@ function BrowserVoice({ world }) {
       if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Transmission failed');
       setReply(data.reply);
       setPrompt('');
-      if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
+      playback.current?.pause();
+      let played = false;
+      if (data.audio) {
+        try {
+          window.speechSynthesis?.cancel();
+          const audio = new Audio('data:audio/wav;base64,' + data.audio);
+          playback.current = audio;
+          await audio.play();
+          played = true;
+          setVoiceMode('Orpheus AI voice');
+        } catch { setVoiceMode('Browser voice fallback'); }
+      }
+      if (!played && window.speechSynthesis && window.SpeechSynthesisUtterance) {
+        setVoiceMode('Browser voice fallback');
         window.speechSynthesis.cancel();
         const speech = new SpeechSynthesisUtterance(data.reply);
         speech.lang = 'en-US'; speech.rate = 0.92;
@@ -150,6 +165,7 @@ function BrowserVoice({ world }) {
   function listen() {
     if (!Recognition || listening || busy) return;
     window.speechSynthesis?.cancel();
+    playback.current?.pause();
     const mic = new Recognition();
     recognition.current = mic;
     mic.lang = 'en-US';
@@ -165,6 +181,7 @@ function BrowserVoice({ world }) {
       <button type="button" onClick={listen} disabled={!Recognition || busy || listening}>{listening ? 'Listening…' : 'Microphone'}</button>
       <button type="submit" disabled={busy || listening || !prompt.trim()}>{busy ? 'Transmitting…' : 'Transmit'}</button>
     </div>
+    {voiceMode && <small>{voiceMode}</small>}
     <p role="status">{reply || 'No telephone required. Review your transcript before transmitting.'}</p>
   </form>;
 }
