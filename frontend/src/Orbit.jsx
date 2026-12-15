@@ -1,46 +1,123 @@
-import React,{useEffect,useRef} from 'react';
 import * as THREE from 'three';
-export default function Orbit(){
- const host=useRef(null);
- useEffect(()=>{
-  const el=host.current;let renderer;
-  try{renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});}catch{return;}
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));el.appendChild(renderer.domElement);
-  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(48,1,.1,100);camera.position.z=9;
-  const group=new THREE.Group();scene.add(group);
-  const energy=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:{time:{value:0}},vertexShader:`varying vec2 v; void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`varying vec2 v; uniform float time; void main(){vec2 p=(v-.5)*2.;float r=length(p);float a=atan(p.y,p.x);float wave=.73+.035*sin(a*7.+time*.6)+.018*sin(a*13.-time);float ring=exp(-abs(r-wave)*65.);float haze=exp(-abs(r-wave)*12.)*.16;float spark=pow(.5+.5*sin(a*9.-time),12.);vec3 col=mix(vec3(.55,.12,1.),vec3(1.,.45,.08),.5+.5*sin(a+time*.2));gl_FragColor=vec4(col,(ring*.65+haze)*( .5+spark*.5));}`});
-  const field=new THREE.Mesh(new THREE.PlaneGeometry(8,8),energy);field.position.z=-1;scene.add(field);
-  const positions=new Float32Array(2400*3),colors=new Float32Array(2400*3);
-  for(let i=0;i<2400;i++){const a=Math.random()*Math.PI*2,r=2.5+Math.random()*5;positions.set([Math.cos(a)*r,Math.sin(a)*r,(Math.random()-.5)*5],i*3);const c=new THREE.Color(i%5===0?0xffb568:0xb58aff);colors.set([c.r,c.g,c.b],i*3);}
-  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
-  const mat=new THREE.PointsMaterial({size:.025,vertexColors:true,transparent:true,opacity:.65,depthWrite:false,blending:THREE.AdditiveBlending});group.add(new THREE.Points(geo,mat));
-  for(let i=0;i<3;i++){const g=new THREE.TorusGeometry(2.7+i*.28,.008,6,160),m=new THREE.MeshBasicMaterial({color:i===1?0xffb568:0xa875ef,transparent:true,opacity:.32});const ring=new THREE.Mesh(g,m);ring.rotation.set(.3+i*.35,.3-i*.25,0);group.add(ring);}
-  // GPU-driven orbital streams; no per-frame particle buffer uploads.
-  const count=4800, stream=new Float32Array(count*3);
-  for(let i=0;i<count;i++){stream.set([Math.random()*6.283185,Math.random(),Math.random()],i*3);}
-  const streamGeo=new THREE.BufferGeometry();
-  streamGeo.setAttribute('position',new THREE.BufferAttribute(stream,3));
-  const streamMat=new THREE.ShaderMaterial({
-   transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
-   uniforms:{time:{value:0},activity:{value:0},danger:{value:0},pixelRatio:{value:renderer.getPixelRatio()}},
-   vertexShader:`uniform float time,activity,danger,pixelRatio; varying float glow; varying float tint;
-   void main(){float a=position.x+time*(.18+position.y*.25+activity*.5);
-   float band=floor(position.z*5.);float r=2.15+band*.19+.18*sin(a*5.+position.y*12.+time)+position.y*.24;
-   vec3 p=vec3(cos(a)*r,sin(a)*r,.35*sin(a*3.+band)+.15*cos(a*11.));
-   p.y+=sin(a*7.+time*2.)*danger*.12;
-   vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
-   glow=.25+.75*pow(.5+.5*sin(a*9.-time*2.+position.y*8.),3.);
-   tint=position.z;gl_PointSize=clamp((1.4+glow*2.4+activity)*pixelRatio*8./-mv.z,1.,8.);}`,
-   fragmentShader:`uniform float danger; varying float glow; varying float tint;
-   void main(){float d=length(gl_PointCoord-.5)*2.;float a=exp(-d*d*5.)*(1.-smoothstep(.65,1.,d));
-   vec3 c=mix(vec3(1.,.28,.035),vec3(.18,.85,1.),step(.83,tint));
-   c=mix(c,vec3(1.,.025,.04),danger);gl_FragColor=vec4(c,a*glow*.85);}`
-  });
-  const streams=new THREE.Points(streamGeo,streamMat);streams.frustumCulled=false;group.add(streams);
-  const resize=()=>{const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();};const observer=new ResizeObserver(resize);observer.observe(el);resize();
-  let x=0,y=0;const move=e=>{x=(e.clientX/innerWidth-.5)*.25;y=(e.clientY/innerHeight-.5)*.25;};window.addEventListener('pointermove',move);
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;let frame;const tick=()=>{if(!reduced){group.rotation.z+=.001;group.rotation.y+=(x-group.rotation.y)*.03;group.rotation.x+=(y-group.rotation.x)*.03;}energy.uniforms.time.value=reduced?0:performance.now()*.001;streamMat.uniforms.time.value=energy.uniforms.time.value;streamMat.uniforms.activity.value=el.parentElement?.classList.contains('speaking')?1:0;streamMat.uniforms.danger.value=el.parentElement?.classList.contains('critical')?1:0;renderer.render(scene,camera);frame=requestAnimationFrame(tick);};tick();
-  return()=>{cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener('pointermove',move);scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});renderer.dispose();renderer.domElement.remove();};
- },[]);
- return <div className="orbit-webgl" ref={host} aria-hidden="true"/>;
+
+// Geometry stores immutable seeds. Point sprites and continuous trails share the
+// same orbital equations so that a stream never drifts off its luminous thread.
+const vertex = `
+  uniform float time, travel, activity, danger, focus, phase, pixelRatio;
+  uniform float wake, release, harmony, silence, trust, listening;
+  varying vec3 emission;
+  const float tau=6.2831853;
+  mat2 rot(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
+
+  void main(){
+    float seed=position.y, band=floor(position.z), rand=fract(position.z);
+    float turn=position.x, speed=0.035+0.008*band;
+    float a=tau*(turn+travel*speed);
+    float pulse=0.5+0.5*sin(a*4.-time*2.+band);
+    vec3 p;
+    float ice=0., energy=1., size=1.;
+    #ifdef SHELL
+      // Uniformly sample a sphere, then advect neighbouring latitudes.
+      float y=2.*seed-1., d=sqrt(max(0.,1.-y*y));
+      a+=0.27*sin(y*5.+time*.5)+.09*sin(y*13.-time);
+      p=vec3(d*cos(a),y,d*sin(a));
+      p.yz=rot(0.38+time*.044)*p.yz;
+      float ripple=sin(9.*p.x+3.*sin(p.z*4.+time)+time)*cos(8.*p.y+time);
+      p*=1.245+.05*ripple+(rand*rand)*(.12+.16*pulse)+.06*activity*pulse;
+      energy=(.12+.9*pow(rand,4.))*(.28+.85*pulse);
+      size=1.25+2.55*pow(rand,6.);
+      ice=step(.94,rand)*.75;
+    #elif defined(DUST)
+      float radius=1.24+pow(seed,1.5)*2.6;
+      a=turn*tau+travel*.035;
+      p=vec3(cos(a)*radius,sin(a)*radius,(rand-.5)*3.);
+      ice=step(.73,fract(turn*209.));
+      energy=(.11+pow(rand,7.)*1.25)*(.25+.95*pulse);
+      size=1.4+pow(rand,7.)*3.;
+    #else
+      float lane=mod(band,3.);
+      ice=step(1.5,lane);
+      float r=1.75+lane*.265+.032*band;
+      float inclination=lane<.5 ? .31 : (lane<1.5 ? -.45 : .69);
+      float slope=lane<.5 ? .33 : (lane<1.5 ? -.30 : 1.19);
+      float scatter=(seed-.5)*(.04+.24*pow(rand,3.));
+      float filaments=.06*sin(3.*a+time*.44+band)+.035*sin(6.*a-time*.55+seed*2.);
+      r+=scatter+filaments*(1.-.8*focus);
+      r=mix(r,1.58+band*.17,harmony);
+      p=vec3(cos(a),sin(a)*inclination,sin(a)*sqrt(1.-inclination*inclination))*r;
+      p.y+=scatter+filaments+.04*sin(a*3.+band+time);
+      slope+=sin(time*.16+band)*.08+phase*(.22-.08*lane);
+      p.xy=rot(mix(slope,0.,harmony))*p.xy;
+      p.y*=1.-.53*harmony;
+      float comet=pow(fract(turn*2.+band*.21),8.);
+      energy=.18+.5*pulse+.85*comet;
+      size=1.45+2.3*rand*rand+comet*1.85;
+      #ifdef THREAD
+        energy=(.065+.1*pulse+.41*comet)*(.42+seed);
+      #endif
+    #endif
+    float burst=sin(wake*3.14159);
+    p*=1.-burst*.46*(.5+seed*.5)+.012*sin(time*2.)+.022*activity;
+    p.x+=danger*(.09+.22*danger)*sin(floor(p.y*17.)+floor(time*8.))*rand;
+    p+=danger*.13*sin(p.zxy*14.+time*3.);
+    // Liberation breaks the shell apart into rising currents. Silence sinks
+    // into a single edge-on line before fading.
+    p*=1.+release*(.22+seed*.43);
+    p.y+=release*(.85+1.5*rand+.65*sin(time*.57+seed*25.));
+    p.x+=release*.32*sin(p.y*1.8+time);
+    p.y*=1.-.99*silence;
+    p.xz*=1.-.66*silence;
+    vec4 mv=modelViewMatrix*vec4(p,1.);
+    gl_Position=projectionMatrix*mv;
+    gl_PointSize=clamp(size*pixelRatio*(1.+activity*.23+burst*.4)*8./-mv.z,1.,9.);
+    vec3 gold=mix(vec3(1.,.31,.046),vec3(1.,.80,.42),rand*rand);
+    vec3 color=mix(gold,vec3(.18,.8,1.),max(ice*(1.-release),harmony*.94));
+    color=mix(color,vec3(1.,.035,.04),danger);
+    emission=color*energy*(.85+trust*.32+activity*.68+burst*.5+listening*ice*.43);
+    emission*=1.-.95*silence;
+  }`;
+
+const fragment = `
+  varying vec3 emission;
+  void main(){
+    float strength=1.;
+    #ifndef THREAD
+      vec2 uv=gl_PointCoord*2.-1.;
+      float r2=dot(uv,uv);
+      strength=exp(-r2*4.2)*(1.-smoothstep(.5,1.,r2));
+    #endif
+    gl_FragColor=vec4(emission,strength);
+  }`;
+
+export function addOrbits(scene, uniforms, compact) {
+  for (const [kind, count] of [
+    ['DUST', compact ? 1700 : 3800],
+    ['SHELL', compact ? 7200 : 17500],
+    ['STREAM', compact ? 4600 : 10800],
+    ['THREAD', compact ? 12 : 30],
+  ]) {
+    const line = kind === 'THREAD';
+    const data = [];
+    for (let i = 0; i < count; i++) {
+      if (line) {
+        const band = (i % 6) + Math.random() * 0.7,
+          lane = Math.random();
+        for (let j = 0; j < 320; j++) data.push(j / 320, lane, band, (j + 1) / 320, lane, band);
+      } else data.push(Math.random(), Math.random(), (i % 6) + Math.random() * 0.999);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(data, 3));
+    const material = new THREE.ShaderMaterial({
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      defines: { [kind]: 1 },
+      uniforms,
+      vertexShader: vertex,
+      fragmentShader: fragment,
+    });
+    const layer = line ? new THREE.LineSegments(geo, material) : new THREE.Points(geo, material);
+    layer.frustumCulled = false;
+    scene.add(layer);
+  }
 }

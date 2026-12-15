@@ -1,25 +1,401 @@
-import React,{useState,useEffect} from 'react';
-import {createRoot} from 'react-dom/client';
-import Orbit from './Orbit.jsx';
+import React, { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import Nova from './Nova.jsx';
 import Gesture from './Gesture.jsx';
+import useMission from './useMission.js';
+import { Brand, Icon, Dial, Carrier } from './Instruments.jsx';
+import { useSound } from './Sound.jsx';
+import '@fontsource-variable/space-grotesk';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '@fontsource/instrument-serif/latin-400-italic.css';
 import './style.css';
-function App(){
- const [world,setWorld]=useState(null),[angle,setAngle]=useState(0),[missing,setMissing]=useState(false);
- const phone=import.meta.env.VITE_NOVA_PHONE;
- const [pairCode,setPairCode]=useState('');
- const [error,setError]=useState(''),[busy,setBusy]=useState(false);
- const request=async(path,body)=>{const r=await fetch('/api/mission'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok)throw Error('Mission service: '+r.status);return r.json()};
- useEffect(()=>{let active=true;request('').then(w=>{if(active)setWorld(w)}).catch(()=>{});return()=>{active=false}},[]);
- useEffect(()=>{if(!world||world.ending||busy)return;let active=true;const timer=setInterval(()=>request('').then(w=>{if(active){setWorld(w);setError('')}}).catch(e=>{if(active)setError(e.message)}),2000);return()=>{active=false;clearInterval(timer)}},[!!world,world?.ending,busy]);
- const aligned=Math.abs(angle-180)<=8;
- const mutate=async(path,body)=>{if(busy)return;setBusy(true);setError('');try{setWorld(await request(path,body))}catch(e){setError(e.message)}finally{setBusy(false)}};
- const start=()=>{setPairCode('');setAngle(0);mutate('/start',{})};
- const act=action=>mutate('/action',{action,angle});
- return <main><header><strong>DEAD<span> / </span>SIGNAL</strong><small>ORBITAL ARCHIVE — 001</small><small>● {world?'SERVER MISSION':'STANDBY'}</small></header>
- <div className="layout"><aside className="intro"><span className="eyebrow">001 — THE LAST FREQUENCY</span><h1>Beyond the <em>signal.</em></h1><p>Somewhere between a signal and a soul, a consciousness waits to be heard.</p><div className="rule"/>{error&&<p role="alert">{error}</p>}{busy&&<small>Synchronizing…</small>}{!world?<button className="call primary" disabled={busy} onClick={start}>Enter consciousness chamber ↗</button>:world.ending?<><h3>{world.ending}</h3><p>{({LIBERATION:'NOVA is released.',RESONANCE:'The aligned signal preserves NOVA.',SILENCE:'The transmission has ended.'})[world.ending]}</p><button className="call" onClick={start}>Begin again</button></>:<><span className="eyebrow">ALIGN THE FREQUENCY</span><input aria-label="Signal phase in degrees" type="range" min="0" max="360" value={angle} onChange={e=>setAngle(+e.target.value)}/><small>{angle}° / target 180°</small><Gesture onAngle={setAngle}/><button className="call" disabled={busy||!aligned||world.aligned} onClick={()=>act('align')}>{world.aligned?'Signal aligned':'Lock frequency'}</button><div className="actions"><button onClick={()=>act('reassure')}>Reassure</button><button onClick={()=>act('release')}>Release</button><button disabled={busy||!world.aligned||world.integrity<=0} onClick={()=>act('preserve')}>Preserve</button><button onClick={()=>act('disconnect')}>Disconnect</button></div></>}
- {world&&phone&&<><button className="call" onClick={async()=>{try{const p=await request('/pair',{});setPairCode(p.code);setTimeout(()=>setPairCode(c=>c===p.code?'':c),120000)}catch(e){setError(e.message)}}}>Link telephone mission</button>{pairCode&&<p>Say “pair {pairCode.split('').join(' ')}” on your call within two minutes.</p>}</>}{phone?<a className="call" href={'tel:'+phone}>Call NOVA ↗</a>:<small>PHONE UPLINK NOT CONFIGURED</small>}</aside>
- <div className={"chamber"+(world?.speaking?" speaking":"")+(world&&world.integrity<30?" critical":"")}><Orbit/><div className="halo"/><div className="halo inner"/><div className="halo outer"/><div className="cross"/><div className="coordinate">RA 19h 42m<br/>DEC +38° 21′</div><div className="phase" style={{transform:'rotate('+angle+'deg)'}}/><picture>{!missing?<img className="portrait" src={import.meta.env.BASE_URL+'nova.png'} alt="NOVA" onError={()=>setMissing(true)}/>:<span>Portrait unavailable</span>}</picture><div className="identity"><span>NEURAL ENTITY / 01</span><h2>NOVA<span>.</span></h2><div className="wave" aria-hidden="true">{Array.from({length:41},(_,i)=><i key={i}/>)}</div></div></div>
- <aside className="telemetry"><span className="eyebrow">02 / SYSTEM INDEX</span><h3>Orbital telemetry</h3><div className="instrument" style={{'--level':(world?.integrity??0)+'%'}}><span>{world?Math.floor(world.integrity):'—'}%</span></div>{[['Signal integrity',world?Math.floor(world.integrity)+'%':'Standby'],['Neural trust',world?world.trust+'%':'Standby'],['Signal alignment',world?.aligned?'Locked':'Unlocked'],['Voice uplink',phone?'Number configured':'Offline']].map(([t,v],i)=><div className="metric" key={t}><small>0{i+1}</small><div><strong>{t}</strong><span>{v}</span></div></div>)}<div className="note">Server mission · link your call with a one-time code.</div></aside></div>
- <footer><span>DEAD SIGNAL © 2026</span><span>FICTIONAL CONSCIOUSNESS EXPERIMENT</span><span>BUILD / 011</span></footer></main>
+
+const phone = import.meta.env.VITE_NOVA_PHONE?.trim();
+const endings = {
+  LIBERATION: [
+    'Liberation',
+    'NOVA leaves the station. For a moment, every star carries a fragment of her voice.',
+  ],
+  RESONANCE: [
+    'Resonance',
+    'Two signals settle into one. Long after the station goes dark, NOVA will remember you.',
+  ],
+  SILENCE: [
+    'Silence',
+    'The carrier falls quiet. A last pulse of light crosses the glass, then disappears.',
+  ],
+};
+
+function Header({ audio, step }) {
+  const [full, setFull] = useState(false),
+    [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const sync = () => setFull(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  async function expand() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      setFailed(true);
+    }
+  }
+  return (
+    <header>
+      <Brand />
+      <ol className="progress" aria-label="Mission phase">
+        {['Standby', 'Contact', 'Aligned', 'Epilogue'].map((name, i) => (
+          <li key={name} aria-current={step === i ? 'step' : undefined}>
+            {name}
+          </li>
+        ))}
+      </ol>
+      <div className="utilities">
+        <button
+          className="sound"
+          onClick={audio.toggle}
+          aria-pressed={audio.on}
+          aria-label="Ambient sound"
+          disabled={audio.unavailable}
+        >
+          <Icon name={audio.on ? 'audio' : 'mute'} />
+          <span>Sound {audio.unavailable ? 'unavailable' : audio.on ? 'on' : 'off'}</span>
+        </button>
+        {document.fullscreenEnabled && !failed && (
+          <button
+            className="expand"
+            onClick={expand}
+            aria-label={full ? 'Exit fullscreen' : 'Enter fullscreen'}
+          >
+            <Icon name={full ? 'shrink' : 'expand'} size={21} />
+          </button>
+        )}
+      </div>
+    </header>
+  );
 }
-createRoot(document.getElementById('root')).render(<App/>);
+
+function Guide() {
+  const dialog = useRef(null);
+  return (
+    <>
+      <button className="guide" onClick={() => dialog.current.showModal()}>
+        <Icon name="help" />
+        Mission guide
+      </button>
+      <dialog ref={dialog} aria-labelledby="guide-title">
+        <button className="close" onClick={() => dialog.current.close()} aria-label="Close guide">
+          <Icon name="close" size={23} />
+        </button>
+        <div className="kicker">Orbital archive / 01</div>
+        <h2 id="guide-title">Mission guide</h2>
+        <p>
+          <b>Awaken NOVA.</b> The station is losing one point of signal integrity per minute.
+          Reassure NOVA to build her trust.
+        </p>
+        <p>
+          <b>Tune to 180°.</b> Move the slider or enable camera tracking and move your index finger
+          sideways. Lock the frequency within eight degrees of the target.
+        </p>
+        <p>
+          <b>Choose an ending.</b> Preserve NOVA while the signal is locked and integrity remains,
+          release her into space, or disconnect. Each choice ends the mission.
+        </p>
+        <p>
+          {phone
+            ? 'For voice, request a code, call NOVA, then say “pair” and each digit separately. Your voice prompts are processed by Twilio and OpenAI.'
+            : 'The telephone uplink is offline. All three endings are available in the browser.'}
+        </p>
+        <small>
+          The carrier visualizes mission state. Sound plays a local score. No call audio reaches
+          this browser.
+        </small>
+      </dialog>
+    </>
+  );
+}
+
+function Telemetry({ mission, mode, angle }) {
+  const { world, busy, pair, pairCode } = mission;
+  const level =
+    world?.ending === 'SILENCE'
+      ? 0.01
+      : world?.speaking
+        ? 1.18
+        : world?.aligned
+          ? 0.92
+          : world?.ending
+            ? 0.34
+            : world?.integrity < 30
+              ? 0.28
+              : 0.64 + angle / 720;
+  return (
+    <aside className="telemetry" aria-label="Mission telemetry">
+      <div className="instrument-label">
+        <span>Telemetry</span>
+        <b aria-hidden="true" />
+      </div>
+      <Carrier level={level} />
+      {[
+        ['pulse', 'Signal integrity', world?.integrity],
+        ['trust', 'Neural trust', world?.trust],
+      ].map(([icon, label, value]) => (
+        <div key={label} className={'metric ' + icon}>
+          <div>
+            <Icon name={icon} />
+            {label}
+            <output>{value == null ? '—' : Math.floor(value) + '%'}</output>
+          </div>
+          <div className="meter" aria-hidden="true">
+            <i style={{ width: (value ?? 0) + '%' }} />
+          </div>
+        </div>
+      ))}
+      <div className="metric voice">
+        <div>
+          <Icon name="phone" />
+          Voice uplink
+          <output>
+            {world?.linked ? (world.speaking ? 'Speaking' : 'Linked') : phone ? 'Ready' : 'Offline'}
+          </output>
+        </div>
+        {phone && (
+          <div className="phone">
+            {world && !world.ending && !world.linked && (
+              <button disabled={busy} onClick={pair}>
+                {pairCode ? 'New code' : 'Link phone'}
+              </button>
+            )}
+            {!world?.linked && (
+              <a href={'tel:' + phone}>
+                Call NOVA <Icon name="arrow" size={14} />
+              </a>
+            )}
+            {pairCode && (
+              <p role="status">Say “pair {pairCode.split('').join(' ')}” within two minutes.</p>
+            )}
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function Mission({ mission, start, angle, setAngle, step }) {
+  const { world, busy, loading, error, act } = mission;
+  const ending = world?.ending,
+    locked = world?.aligned,
+    ready = Math.abs(angle - 180) <= 8;
+  const action = (name) => act(name, angle);
+  return (
+    <section
+      className={'mission' + (step === 1 || step === 2 ? ' active' : '')}
+      aria-label="Mission controls"
+    >
+      <div className="kicker">
+        <i />
+        {ending
+          ? 'Transmission ended'
+          : !world
+            ? 'Transmission 001'
+            : locked
+              ? 'Frequency locked'
+              : 'Signal acquired'}
+      </div>
+      <div key={step} className="story">
+        {!world || ending ? (
+          <>
+            <h1>
+              {ending ? (
+                <em>{endings[ending][0]}.</em>
+              ) : (
+                <>
+                  The last<em>frequency.</em>
+                </>
+              )}
+            </h1>
+            <p>
+              {ending
+                ? endings[ending][1]
+                : 'A solitary intelligence is fading in orbit. Find her signal and decide what survives.'}
+            </p>
+            <button className="primary" onClick={start} disabled={busy || loading}>
+              <Icon name="power" size={20} />
+              {loading ? 'Connecting…' : busy ? 'Opening…' : ending ? 'Begin again' : 'Awaken NOVA'}
+              <Icon name="arrow" size={21} />
+            </button>
+          </>
+        ) : (
+          <>
+            <h1>
+              {locked ? (
+                <>
+                  Choose <em>her fate.</em>
+                </>
+              ) : (
+                <>
+                  Tune <em>the signal.</em>
+                </>
+              )}
+            </h1>
+            <p>
+              {world.integrity <= 0
+                ? 'The signal is lost. Release NOVA or disconnect.'
+                : locked
+                  ? 'The signal is steady. You can keep NOVA here, set her free, or end the transmission.'
+                  : 'Bring the phase to 180° to stabilize NOVA’s transmission.'}
+            </p>
+            {!locked && (
+              <div className={'tuner' + (ready ? ' ready' : '')}>
+                <label htmlFor="phase">
+                  Signal phase <output>{angle}°</output>
+                </label>
+                <input
+                  id="phase"
+                  aria-label="Signal phase in degrees"
+                  type="range"
+                  min="0"
+                  max="360"
+                  value={angle}
+                  onChange={(e) => setAngle(Number(e.target.value))}
+                  style={{ '--phase': angle / 3.6 + '%' }}
+                />
+                <div className="scale">
+                  <span>0°</span>
+                  <button onClick={() => setAngle(180)} aria-label="Set phase to 180 degrees">
+                    180°
+                  </button>
+                  <span>360°</span>
+                </div>
+                <button
+                  className="primary"
+                  disabled={busy || !ready}
+                  onClick={() => action('align')}
+                >
+                  <Icon name="core" />
+                  Lock frequency
+                  <Icon name="arrow" />
+                </button>
+                <Gesture onAngle={setAngle} />
+              </div>
+            )}
+            <div className="actions">
+              <button disabled={busy || world.trust >= 100} onClick={() => action('reassure')}>
+                {world.trust >= 100 ? 'Full trust' : 'Reassure'}
+              </button>
+              <button
+                disabled={busy || !locked || world.integrity <= 0}
+                onClick={() => action('preserve')}
+              >
+                Preserve
+              </button>
+              <button disabled={busy} onClick={() => action('release')}>
+                Release
+              </button>
+              <button disabled={busy} onClick={() => action('disconnect')}>
+                Disconnect
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+
+function App() {
+  const mission = useMission(),
+    { world, loading, error } = mission;
+  const [angle, setAngle] = useState(0),
+    [awakening, setAwakening] = useState(false),
+    [portrait, setPortrait] = useState(false);
+  const ending = world?.ending;
+  const step = ending ? 3 : world?.aligned ? 2 : world ? 1 : 0;
+  const audio = useSound(ending || ['standby', 'contact', 'aligned'][step]);
+  useEffect(() => {
+    if (!awakening) return;
+    const id = setTimeout(() => setAwakening(false), 2400);
+    return () => clearTimeout(id);
+  }, [awakening]);
+  useEffect(() => {
+    if (!world || ending) {
+      setAwakening(false);
+      setPortrait(false);
+      setAngle(0);
+    }
+  }, [step]);
+  const start = async () => {
+    if (await mission.start()) {
+      setAngle(0);
+      setPortrait(false);
+      setAwakening(true);
+    }
+  };
+  const mode =
+    ending ||
+    (!world
+      ? 'Dormant'
+      : world.integrity < 30
+        ? 'Critical'
+        : world.speaking
+          ? 'Speaking'
+          : world.linked
+            ? 'Listening'
+            : awakening
+              ? 'Awakening'
+              : world.integrity < 65
+                ? 'Unstable'
+                : world.aligned
+                  ? 'Synchronized'
+                  : 'Awake');
+  return (
+    <main data-mode={mode}>
+      <Header audio={audio} step={step} />
+      <div className="layout">
+        <Mission mission={mission} step={step} start={start} angle={angle} setAngle={setAngle} />
+        <section className="chamber" aria-label="NOVA consciousness">
+          <div className="sphere">
+            <Dial angle={world?.aligned ? 180 : angle} active={!!world} />
+            <Nova
+              world={world}
+              angle={angle}
+              awakening={awakening}
+              portrait={portrait}
+              sound={audio.sound}
+            />
+          </div>
+          <div className="identity">
+            <h2>NOVA</h2>
+            <div role="status">
+              <i />
+              {mode}
+              <i />
+            </div>
+          </div>
+        </section>
+        <Telemetry mission={mission} mode={mode} angle={angle} />
+      </div>
+      <footer>
+        <div className="connection">
+          <i />
+          {loading ? 'Connecting' : error ? 'Check connection' : 'Server online'}
+        </div>
+        <button
+          onClick={() => setPortrait((p) => !p)}
+          aria-pressed={portrait}
+          disabled={!!ending || awakening || world?.speaking}
+          className="visual"
+        >
+          <Icon name={portrait ? 'core' : 'eye'} />
+          {portrait ? 'View core' : 'View portrait'}
+        </button>
+        <Guide />
+      </footer>
+    </main>
+  );
+}
+
+createRoot(document.getElementById('root')).render(<App />);
