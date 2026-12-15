@@ -1,4 +1,8 @@
 import os
+import logging
+from time import monotonic
+from simulation import World, evolve
+from nova import respond
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.responses import Response
 from twilio.request_validator import RequestValidator
@@ -31,10 +35,25 @@ async def relay(socket: WebSocket):
         await socket.close(code=1008)
         return
     await socket.accept()
+    world = World()
+    history = []
+    last_update = monotonic()
     try:
         while True:
             event = await socket.receive_json()
             if event.get("type") == "prompt" and event.get("last") is True:
-                await socket.send_json({"type":"text","token":"I hear your transmission. My full consciousness is not online yet.","last":True})
+                prompt = event.get("voicePrompt", "")
+                if not isinstance(prompt, str) or not prompt.strip():
+                    continue
+                now = monotonic()
+                world = evolve(world, now - last_update)
+                last_update = now
+                try:
+                    reply, world = await respond(prompt, world, history)
+                    history = (history + [{"role":"user","content":prompt[:2000]}, {"role":"assistant","content":reply}])[-12:]
+                except Exception:
+                    logging.getLogger(__name__).warning("NOVA response failed")
+                    reply = "The signal is unstable. Please try again."
+                await socket.send_json({"type":"text","token":reply,"last":True})
     except WebSocketDisconnect:
         pass
