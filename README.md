@@ -18,9 +18,9 @@ An orbital station is losing power. A voice called NOVA is still transmitting. F
 
 [Run locally](#run-locally) · [Play the mission](#play-the-mission) · [Architecture](#architecture) · [Connect a phone](#connect-a-phone) · [Verification](#verification)
 
-[![Watch the full DEAD SIGNAL product demo](docs/DEAD_SIGNAL_Full_Product_Demo.svg)](https://drive.google.com/file/d/1eLxT98q5KQ1jTHN6oFwRe42pm6kNIO_w/view?usp=sharing)
+[![Watch the full DEAD SIGNAL product demo](docs/DEAD_SIGNAL_Full_Product_Demo.svg)](https://drive.google.com/file/d/12VTsExLMA9Er8kBHNydhjcz0oc3iTKv9/view?usp=drive_link)
 
-[Watch the full product demo](https://drive.google.com/file/d/1eLxT98q5KQ1jTHN6oFwRe42pm6kNIO_w/view?usp=sharing) · [Download the hackathon submission and judges' guide (PDF)](docs/DEAD_SIGNAL_Hackathon_Submission.pdf)
+[Watch the full product demo](https://drive.google.com/file/d/12VTsExLMA9Er8kBHNydhjcz0oc3iTKv9/view?usp=drive_link) · [Download the hackathon submission and judges' guide (PDF)](docs/DEAD_SIGNAL_Hackathon_Submission.pdf)
 
 ![The amber NOVA core and orbital instruments in the production chamber](docs/chamber.png)
 
