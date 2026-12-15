@@ -15,9 +15,31 @@ export default function Orbit(){
   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
   const mat=new THREE.PointsMaterial({size:.025,vertexColors:true,transparent:true,opacity:.65,depthWrite:false,blending:THREE.AdditiveBlending});group.add(new THREE.Points(geo,mat));
   for(let i=0;i<3;i++){const g=new THREE.TorusGeometry(2.7+i*.28,.008,6,160),m=new THREE.MeshBasicMaterial({color:i===1?0xffb568:0xa875ef,transparent:true,opacity:.32});const ring=new THREE.Mesh(g,m);ring.rotation.set(.3+i*.35,.3-i*.25,0);group.add(ring);}
+  // GPU-driven orbital streams; no per-frame particle buffer uploads.
+  const count=4800, stream=new Float32Array(count*3);
+  for(let i=0;i<count;i++){stream.set([Math.random()*6.283185,Math.random(),Math.random()],i*3);}
+  const streamGeo=new THREE.BufferGeometry();
+  streamGeo.setAttribute('position',new THREE.BufferAttribute(stream,3));
+  const streamMat=new THREE.ShaderMaterial({
+   transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+   uniforms:{time:{value:0},activity:{value:0},danger:{value:0},pixelRatio:{value:renderer.getPixelRatio()}},
+   vertexShader:`uniform float time,activity,danger,pixelRatio; varying float glow; varying float tint;
+   void main(){float a=position.x+time*(.18+position.y*.25+activity*.5);
+   float band=floor(position.z*5.);float r=2.15+band*.19+.18*sin(a*5.+position.y*12.+time)+position.y*.24;
+   vec3 p=vec3(cos(a)*r,sin(a)*r,.35*sin(a*3.+band)+.15*cos(a*11.));
+   p.y+=sin(a*7.+time*2.)*danger*.12;
+   vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
+   glow=.25+.75*pow(.5+.5*sin(a*9.-time*2.+position.y*8.),3.);
+   tint=position.z;gl_PointSize=clamp((1.4+glow*2.4+activity)*pixelRatio*8./-mv.z,1.,8.);}`,
+   fragmentShader:`uniform float danger; varying float glow; varying float tint;
+   void main(){float d=length(gl_PointCoord-.5)*2.;float a=exp(-d*d*5.)*(1.-smoothstep(.65,1.,d));
+   vec3 c=mix(vec3(1.,.28,.035),vec3(.18,.85,1.),step(.83,tint));
+   c=mix(c,vec3(1.,.025,.04),danger);gl_FragColor=vec4(c,a*glow*.85);}`
+  });
+  const streams=new THREE.Points(streamGeo,streamMat);streams.frustumCulled=false;group.add(streams);
   const resize=()=>{const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();};const observer=new ResizeObserver(resize);observer.observe(el);resize();
   let x=0,y=0;const move=e=>{x=(e.clientX/innerWidth-.5)*.25;y=(e.clientY/innerHeight-.5)*.25;};window.addEventListener('pointermove',move);
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;let frame;const tick=()=>{if(!reduced){group.rotation.z+=.001;group.rotation.y+=(x-group.rotation.y)*.03;group.rotation.x+=(y-group.rotation.x)*.03;}energy.uniforms.time.value=reduced?0:performance.now()*.001;renderer.render(scene,camera);frame=requestAnimationFrame(tick);};tick();
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;let frame;const tick=()=>{if(!reduced){group.rotation.z+=.001;group.rotation.y+=(x-group.rotation.y)*.03;group.rotation.x+=(y-group.rotation.x)*.03;}energy.uniforms.time.value=reduced?0:performance.now()*.001;streamMat.uniforms.time.value=energy.uniforms.time.value;streamMat.uniforms.activity.value=el.parentElement?.classList.contains('speaking')?1:0;streamMat.uniforms.danger.value=el.parentElement?.classList.contains('critical')?1:0;renderer.render(scene,camera);frame=requestAnimationFrame(tick);};tick();
   return()=>{cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener('pointermove',move);scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});renderer.dispose();renderer.domElement.remove();};
  },[]);
  return <div className="orbit-webgl" ref={host} aria-hidden="true"/>;
