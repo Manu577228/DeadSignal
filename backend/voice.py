@@ -1,6 +1,8 @@
 import os
 import logging
-from time import monotonic
+from time import monotonic, time
+from mission import redeem, sessions
+import re
 from simulation import World, evolve
 from nova import respond
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect, HTTPException
@@ -38,6 +40,9 @@ async def relay(socket: WebSocket):
     world = World()
     history = []
     last_update = monotonic()
+    player = None
+    attempts = 0
+    memory = socket.app.state.memory
     try:
         while True:
             event = await socket.receive_json()
@@ -45,12 +50,36 @@ async def relay(socket: WebSocket):
                 prompt = event.get("voicePrompt", "")
                 if not isinstance(prompt, str) or not prompt.strip():
                     continue
+                if player is None and re.search(r"\bpair\b", prompt, re.I):
+                    attempts += 1
+                    digits = re.sub(r"\D", "", prompt)
+                    player = redeem(digits) if attempts <= 3 else None
+                    if player:
+                        reply = "Mission linked. I can sense your signal."
+                    else:
+                        reply = "Pairing failed. Check your eight digit code."
+                    await socket.send_json({"type":"text","token":reply,"last":True})
+                    continue
+                if player:
+                    if memory:
+                        world, history, revision = await memory.load(player)
+                    elif player in sessions:
+                        saved, updated = sessions[player]
+                        world = evolve(saved, max(0, time()-updated))
+                    else:
+                        player = None
                 now = monotonic()
-                world = evolve(world, now - last_update)
+                if not player:
+                    world = evolve(world, now - last_update)
                 last_update = now
                 try:
                     reply, world = await respond(prompt, world, history)
                     history = (history + [{"role":"user","content":prompt[:2000]}, {"role":"assistant","content":reply}])[-12:]
+                    if player:
+                        if memory:
+                            await memory.save(player, world, history, revision)
+                        else:
+                            sessions[player] = (world, time())
                 except Exception:
                     logging.getLogger(__name__).warning("NOVA response failed")
                     reply = "The signal is unstable. Please try again."
