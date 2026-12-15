@@ -14,6 +14,10 @@
 
 **Hackathon project · Interactive science fiction meets stateful conversational AI**
 
+`Twilio` · `ConversationRelay` · `Voice AI` · `Groq` · `Three.js` · `GLSL` · `MediaPipe` · `FastAPI` · `Neon` · `Interactive storytelling`
+
+**Live experience:** https://dead-signal-nova.onrender.com
+
 An orbital station is losing power. A voice called NOVA is still transmitting. Find her frequency, earn her trust and decide whether to preserve the connection, set her free or let the channel fall silent.
 
 [Run locally](#run-locally) · [Play the mission](#play-the-mission) · [Architecture](#architecture) · [Connect a phone](#connect-a-phone) · [Verification](#verification)
