@@ -36,3 +36,11 @@ async def health(request: Request):
 
 app.include_router(voice_router)
 app.include_router(mission_router)
+
+
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+
+frontend = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if frontend.is_dir():
+    app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
