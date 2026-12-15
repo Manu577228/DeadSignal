@@ -62,3 +62,25 @@ async def action(request: Request, body: Action):
     else:
         sessions[key] = (world, time())
     return asdict(world)
+
+# Pairing codes are process-local; deploy a single worker until moved to PostgreSQL.
+pairings = {}
+
+@router.post("/pair")
+async def pair(request: Request):
+    key, _ = await load(request)
+    now = time()
+    for code, (owner, expiry) in list(pairings.items()):
+        if expiry <= now or owner == key:
+            del pairings[code]
+    if len(pairings) >= 1000:
+        raise HTTPException(503, "Pairing capacity reached")
+    code = str(secrets.randbelow(90000000) + 10000000)
+    while code in pairings:
+        code = str(secrets.randbelow(90000000) + 10000000)
+    pairings[code] = (key, now + 120)
+    return {"code": code, "expires_in": 120}
+
+def redeem(code):
+    entry = pairings.pop(code, None)
+    return entry[0] if entry and entry[1] > time() else None
