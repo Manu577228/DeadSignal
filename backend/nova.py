@@ -2,6 +2,7 @@ import asyncio
 import logging
 import json
 import os
+from time import monotonic
 
 from openai import AsyncOpenAI, APIConnectionError, APIStatusError
 
@@ -20,6 +21,13 @@ COMMANDS = {
 
 class VoiceUnavailable(RuntimeError):
     pass
+
+
+class VoiceRateLimited(VoiceUnavailable):
+    pass
+
+
+_cooldown_until = 0.0
 
 
 def interpret(content: str, prompt: str, world: World):
@@ -43,6 +51,9 @@ def interpret(content: str, prompt: str, world: World):
 
 
 async def respond(prompt: str, world: World, history: list):
+    global _cooldown_until
+    if monotonic() < _cooldown_until:
+        raise VoiceRateLimited("Provider cooling down")
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
     key = groq_key or os.getenv("OPENAI_API_KEY", "").strip()
     if not key:
@@ -56,14 +67,28 @@ async def respond(prompt: str, world: World, history: list):
                     response_format={"type": "json_object"},
                     messages=[
                         {"role": "system", "content": SYSTEM + "\nCurrent fictional state: " + str(world)},
-                        *history[-12:],
+                        *history[-6:],
                         {"role": "user", "content": prompt[:2000]},
                     ],
                 )
                 return interpret(result.choices[0].message.content, prompt, world)
             except (ValueError, TypeError, APIConnectionError, APIStatusError) as exc:
-                if isinstance(exc, APIStatusError) and exc.status_code not in (408, 429, 500, 502, 503, 504):
-                    raise
+                if isinstance(exc, APIStatusError):
+                    status = exc.status_code
+                    code = getattr(exc, "code", None)
+                    logging.getLogger(__name__).warning("NOVA provider HTTP %s (code=%s)", status, code if isinstance(code, str) and code.isidentifier() else "unknown")
+                    if status == 429:
+                        try:
+                            delay = float(exc.response.headers.get("retry-after", "60"))
+                        except (ValueError, TypeError):
+                            delay = 60.0
+                        _cooldown_until = max(_cooldown_until, monotonic() + max(1.0, delay))
+                        raise VoiceRateLimited("Provider cooling down") from exc
+                    if status == 400 and code == "json_validate_failed" and attempt == 0:
+                        await asyncio.sleep(0.25)
+                        continue
+                    if status not in (408, 500, 502, 503, 504):
+                        raise
                 logging.getLogger(__name__).warning("NOVA provider attempt %s failed: %s", attempt + 1, type(exc).__name__)
                 if attempt == 1:
                     raise
