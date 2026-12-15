@@ -10,7 +10,7 @@ from twilio.request_validator import RequestValidator
 from twilio.twiml.voice_response import Connect, VoiceResponse
 
 from mission import VoiceLink, links, redeem, save
-from nova import VoiceUnavailable, respond
+from nova import VoiceRateLimited, VoiceUnavailable, respond
 from simulation import World, evolve
 
 router = APIRouter()
@@ -157,6 +157,8 @@ async def converse(socket, prompts, link):
                     await save(memory, player, proposed, updated, revision)
                 # A failed or stale turn must not leak into the next model context.
                 world, history = proposed, updated
+            except VoiceRateLimited:
+                reply = "My voice service is temporarily busy. Please wait before trying again."
             except VoiceUnavailable:
                 reply = "My voice service is offline. Continue in your browser."
             except Exception as exc:
