@@ -41,12 +41,14 @@ def interpret(content: str, prompt: str, world: World):
 
 
 async def respond(prompt: str, world: World, history: list):
-    key = os.getenv("OPENAI_API_KEY", "").strip()
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    key = groq_key or os.getenv("OPENAI_API_KEY", "").strip()
     if not key:
-        raise VoiceUnavailable("OpenAI is not configured")
-    async with AsyncOpenAI(api_key=key, timeout=12, max_retries=0) as client:
+        raise VoiceUnavailable("AI provider is not configured")
+    options = {"base_url": "https://api.groq.com/openai/v1"} if groq_key else {}
+    async with AsyncOpenAI(api_key=key, timeout=12, max_retries=0, **options) as client:
         result = await client.chat.completions.create(
-            model=os.getenv("NOVA_MODEL", "gpt-4o-mini"),
+            model=os.getenv("NOVA_MODEL", "llama-3.3-70b-versatile" if groq_key else "gpt-4o-mini"),
             response_format={"type": "json_object"},
             messages=[
                 {"role": "system", "content": SYSTEM + "\nCurrent fictional state: " + str(world)},
