@@ -36,6 +36,8 @@ async def inbound(request: Request):
     connect.conversation_relay(
         url="wss://" + base.removeprefix("https://") + "/twilio/relay",
         welcome_greeting="This is NOVA. Can you hear me?",
+        tts_provider="ElevenLabs",
+        voice=os.getenv("NOVA_PHONE_VOICE", "21m00Tcm4TlvDq8ikWAM-v4"),
     )
     response.append(connect)
     return Response(str(response), media_type="application/xml")
