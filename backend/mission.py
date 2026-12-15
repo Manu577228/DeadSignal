@@ -7,6 +7,7 @@ from simulation import World, evolve, act
 
 router = APIRouter(prefix="/api/mission")
 sessions = {}
+voice_activity = {}
 
 class Action(BaseModel):
     action: str
@@ -45,7 +46,7 @@ async def start(request: Request, response: Response):
 @router.get("")
 async def state(request: Request):
     _, (world, _, _) = await load(request)
-    return asdict(world)
+    return {**asdict(world), "speaking": voice_activity.get(request.cookies.get("nova_session"), 0) > time()}
 
 @router.post("/action")
 async def action(request: Request, body: Action):
