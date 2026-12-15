@@ -12,19 +12,49 @@
 
 </div>
 
-**Hackathon project · Interactive science fiction meets stateful conversational AI**
+**Twilio Voice AI Hackathon · Track 2: The Voice-First NPC**
+
+Interactive science fiction meets stateful conversational AI.
 
 An orbital station is losing power. A voice called NOVA is still transmitting. Find her frequency, earn her trust and decide whether to preserve the connection, set her free or let the channel fall silent.
 
-[Run locally](#run-locally) · [Play the mission](#play-the-mission) · [Architecture](#architecture) · [Connect a phone](#connect-a-phone) · [Verification](#verification)
+[Judge fast-track](#judge-fast-track) · [Play the mission](#play-the-mission) · [Architecture](#architecture) · [Connect a phone](#connect-a-phone) · [Verification](#verification) · [Run locally](#run-locally)
 
 [![Watch the full DEAD SIGNAL product demo](docs/DEAD_SIGNAL_Full_Product_Demo.svg)](https://drive.google.com/file/d/12VTsExLMA9Er8kBHNydhjcz0oc3iTKv9/view?usp=drive_link)
 
-[Watch the full product demo](https://drive.google.com/file/d/12VTsExLMA9Er8kBHNydhjcz0oc3iTKv9/view?usp=drive_link) · [Download the hackathon submission and judges' guide (PDF)](docs/DEAD_SIGNAL_Hackathon_Submission.pdf)
+[Watch the extended product demo](https://drive.google.com/file/d/12VTsExLMA9Er8kBHNydhjcz0oc3iTKv9/view?usp=drive_link) · [Original hackathon submission and judges' guide (PDF)](docs/DEAD_SIGNAL_Hackathon_Submission.pdf)
+
+> **Live telephone verification update — December 16, 2026 (IST):** The developer confirms a successful real-phone call to NOVA through Twilio Voice and ConversationRelay. The official 2:59 demo and extended demo show the connected call on a physical phone. See [verification evidence and boundaries](#live-telephone-demonstration).
 
 ![The amber NOVA core and orbital instruments in the production chamber](docs/chamber.png)
 
 [Phone layout](docs/mobile.png) · [Frequency tuning](docs/tuning.png) · [Latest checks](https://github.com/Manu577228/DeadSignal/actions/workflows/ci.yml) · [Engineering handover](HANDOVER.md)
+
+## Judge fast-track
+
+| Evaluate | Where to start |
+| --- | --- |
+| Official hackathon video (2:59) | Video linked on the Devpost submission |
+| Extended walkthrough | [Full product demo](https://drive.google.com/file/d/12VTsExLMA9Er8kBHNydhjcz0oc3iTKv9/view?usp=drive_link) |
+| Play the live chamber | [Hosted experience](https://dead-signal-nova.onrender.com) (allow time for a cold start) |
+| Call NOVA | Use the number in the Devpost testing instructions or **Call NOVA** in the hosted chamber when configured |
+| Technical verification | [CI](https://github.com/Manu577228/DeadSignal/actions/workflows/ci.yml) · [Verification](#verification) |
+
+### What Twilio powers
+
+A caller reaches NOVA over Twilio Programmable Voice. ConversationRelay handles speech recognition and synthesis over a signed WebSocket; FastAPI connects the conversation to Groq (or the configured alternative model) and the deterministic mission engine. The call can have its own mission, or the caller can pair with an existing browser mission. Her story is the same fictional world, not a general-purpose assistant.
+
+### Track 2 judging criteria
+
+| Criterion | Evidence to explore |
+| --- | --- |
+| Technological implementation | Real telephone demonstration, signed voice webhooks and WebSocket, AI dialogue adapter, revision-aware mission state |
+| Design | NOVA's fictional identity, concise voice interactions, independent telephone and browser entry points |
+| Potential impact | An interactive sci-fi experience that invites callers to make meaningful choices and replay the mission |
+| Innovation | Narrative state, trust, signal integrity and branching endings governed by deterministic rules |
+| Presentation | Official under-three-minute demo showing the chamber, Twilio call, browser dialogue and narrative outcome |
+
+See the [official judging rules](https://twilio.devpost.com/rules).
 
 ## Why DEAD SIGNAL
 
@@ -46,7 +76,7 @@ DEAD SIGNAL combines real-time shader art, gesture-controlled frequency tuning, 
 
 **Direct voice:** awaken NOVA, use Microphone or type a message, review the transcript and select Transmit. No telephone call is needed. Exact commands update the mission directly. AI speech uses Orpheus when configured and browser synthesis otherwise. Microphone recognition depends on browser support.
 
-**Public hosting:** [Render demo](https://dead-signal-nova.onrender.com). The free service may sleep; allow time for a cold start. Hosted AI and telephone features require server-side credentials. The initial Render deployment reached live status; the credential-enabled deployment and provider connectivity require separate verification.
+**Public hosting:** [Render demo](https://dead-signal-nova.onrender.com). The free service may sleep; allow time for a cold start. Hosted AI and telephone features require server-side credentials. A real telephone call is documented in the submission demos. Current provider availability and database connectivity should still be checked separately before a new live exercise.
 
 ## Run locally
 
@@ -153,9 +183,17 @@ npx playwright test
 
 [GitHub Actions](.github/workflows/ci.yml) runs the checks on pushes and pull requests and keeps the `nova-chamber` screenshot artifact for seven days. Software-rendered browser checks do not measure native GPU performance. Live provider connections and camera capture require separate checks.
 
-### Local voice integration evidence
+### Live telephone demonstration
 
-A signed public WebSocket simulation through ngrok returned five successful AI replies (mean 0.67 seconds), recalled the first question, and separately redeemed a browser pairing code and held the linked connection for 60 seconds. The browser displayed Linked. These checks did not place telephone calls; final telephone audio reliability and credential-enabled production behavior remain unverified. The tested Groq organization allows 10 requests/minute, so pace conversational tests accordingly.
+Developer-confirmed live-call verification was reported on December 16, 2026 (IST). The footage in the [extended demo](https://drive.google.com/file/d/12VTsExLMA9Er8kBHNydhjcz0oc3iTKv9/view?usp=drive_link) shows a connected call to the project number on an iPhone; the call timer continues beyond one minute. The official 2:59 submission cut also includes a connected telephone call, browser dialogue and a narrative outcome. A separate call recording was retained by the developer.
+
+This supersedes the earlier statement that a real telephone call had not been verified. It does **not** establish a production SLA, a measured end-to-end latency percentile, independently measured interruption performance, repeated-call reliability, or a successful live phone-to-browser pairing in that specific recording. Database connectivity and current provider availability remain separate checks.
+
+### Earlier WebSocket integration evidence
+
+A signed public WebSocket simulation through ngrok returned five successful AI replies (mean 0.67 seconds), recalled the first question, and separately redeemed a browser pairing code and held the linked connection for 60 seconds. The browser displayed Linked. These were simulated relay checks, not PSTN calls; 0.67 seconds is the mean for those five simulated replies, **not** measured telephone latency. The tested Groq organization allowed 10 requests/minute, so pace conversational tests accordingly.
+
+The [original judges' guide](docs/DEAD_SIGNAL_Hackathon_Submission.pdf) and [engineering handover](HANDOVER.md) include earlier verification snapshots; this README records the later live-call update.
 
 ## Deployment limits
 
