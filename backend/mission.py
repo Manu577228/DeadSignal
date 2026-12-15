@@ -3,7 +3,8 @@ from dataclasses import asdict, dataclass
 from time import time
 
 from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from nova import respond, VoiceRateLimited, VoiceUnavailable
 
 from memory import SESSION_SECONDS, GuestMemory
 from simulation import act
@@ -138,3 +139,33 @@ def redeem(code):
     # Consume before any await. A second socket cannot redeem this code.
     entry = pairings.pop(code, None)
     return entry[0] if entry and entry[1] > time() else None
+
+
+class Dialogue(BaseModel):
+    prompt: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/dialogue")
+async def dialogue(request: Request, body: Dialogue):
+    key, (world, history, revision) = await load(request)
+    if world.ending or key in links:
+        raise HTTPException(409, "Mission ended or telephone linked")
+    if not body.prompt.strip():
+        raise HTTPException(400, "Enter a message")
+    try:
+        reply, proposed = await respond(body.prompt, world, history)
+    except VoiceRateLimited:
+        raise HTTPException(429, "Voice service busy. Wait before retrying.")
+    except VoiceUnavailable:
+        raise HTTPException(503, "Voice service offline")
+    except Exception:
+        raise HTTPException(502, "Signal unstable. Try again.")
+    if key in links:
+        raise HTTPException(409, "Telephone linked during conversation")
+    updated = (history + [{"role": "user", "content": body.prompt},
+                          {"role": "assistant", "content": reply}])[-12:]
+    try:
+        await save(request.app.state.memory, key, proposed, updated, revision)
+    except RuntimeError:
+        raise HTTPException(409, "Mission changed; retry")
+    return {"reply": reply, "world": snapshot(key, proposed)}
