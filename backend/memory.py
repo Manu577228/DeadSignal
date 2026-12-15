@@ -11,7 +11,7 @@ class Memory:
 
     @classmethod
     async def connect(cls):
-        pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=5)
+        pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=5, statement_cache_size=0)
         return cls(pool)
 
     async def initialize(self):
@@ -25,11 +25,14 @@ class Memory:
             )
         """)
 
-    async def load(self, player_id):
-        await self.pool.execute(
-            "INSERT INTO nova_sessions(player_id, world) VALUES($1,$2::jsonb) ON CONFLICT DO NOTHING",
-            player_id, json.dumps(asdict(World())))
+    async def load(self, player_id, create=True):
+        if create:
+            await self.pool.execute(
+                "INSERT INTO nova_sessions(player_id, world) VALUES($1,$2::jsonb) ON CONFLICT DO NOTHING",
+                player_id, json.dumps(asdict(World())))
         row = await self.pool.fetchrow("SELECT * FROM nova_sessions WHERE player_id=$1", player_id)
+        if row is None:
+            raise KeyError("Unknown session")
         elapsed = max(0, (datetime.now(timezone.utc) - row["updated_at"]).total_seconds())
         world = evolve(World(**json.loads(row["world"])), elapsed)
         return world, json.loads(row["history"]), row["revision"]
