@@ -1,19 +1,26 @@
-import os
 import logging
-from time import monotonic, time
-from mission import redeem, sessions, voice_activity
+import os
 import re
-from simulation import World, evolve
-from nova import respond
-from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect, HTTPException
+from time import monotonic, time
+
+import anyio
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from twilio.request_validator import RequestValidator
-from twilio.twiml.voice_response import VoiceResponse, Connect
+from twilio.twiml.voice_response import Connect, VoiceResponse
+
+from mission import VoiceLink, links, redeem, save
+from nova import VoiceUnavailable, respond
+from simulation import World, evolve
 
 router = APIRouter()
+log = logging.getLogger(__name__)
+DIGITS = dict(zip("zero one two three four five six seven eight nine".split(), "0123456789"))
+
 
 def config():
     return os.getenv("TWILIO_AUTH_TOKEN"), os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+
 
 @router.post("/twilio/voice")
 async def inbound(request: Request):
@@ -21,75 +28,168 @@ async def inbound(request: Request):
     if not token or not base.startswith("https://"):
         raise HTTPException(503, "Voice not configured")
     form = await request.form()
-    if not RequestValidator(token).validate(base + "/twilio/voice", form, request.headers.get("X-Twilio-Signature", "")):
+    signature = request.headers.get("X-Twilio-Signature", "")
+    if not RequestValidator(token).validate(base + "/twilio/voice", form, signature):
         raise HTTPException(403, "Invalid signature")
     response = VoiceResponse()
     connect = Connect()
-    connect.conversation_relay(url="wss://" + base.removeprefix("https://") + "/twilio/relay", welcome_greeting="This is NOVA. Can you hear me?")
+    connect.conversation_relay(
+        url="wss://" + base.removeprefix("https://") + "/twilio/relay",
+        welcome_greeting="This is NOVA. Can you hear me?",
+    )
     response.append(connect)
     return Response(str(response), media_type="application/xml")
+
+
+def pairing_digits(prompt):
+    return "".join(
+        DIGITS.get(word, word)
+        for word in re.findall(r"[a-z]+|[0-9]+", prompt.lower())
+        if word in DIGITS or word.isdigit()
+    )
+
+
+async def send(socket, reply, link=None):
+    await socket.send_json({"type": "text", "token": reply, "last": True})
+    if link:
+        link.speaking_until = time() + min(20, max(1, len(reply.split()) / 2.5))
+
+
+async def receive_prompts(socket, prompts, link):
+    # Keep reading while the model is busy so disconnects cancel outstanding work.
+    while True:
+        try:
+            event = await socket.receive_json()
+        except (ValueError, KeyError):
+            return 1003
+        if not isinstance(event, dict):
+            return 1003
+        if event.get("type") == "interrupt":
+            link.speaking_until = 0
+        if event.get("type") != "prompt" or event.get("last") is not True:
+            continue
+        prompt = event.get("voicePrompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            continue
+        if len(prompt) > 4000:
+            return 1009
+        try:
+            prompts.send_nowait(prompt)
+        except anyio.WouldBlock:
+            return 1008
+
+
+async def try_pair(memory, prompt, link):
+    candidate = redeem(pairing_digits(prompt))
+    if not candidate or candidate in links:
+        return None
+    # Reserve the link before awaiting a potentially remote read.
+    links[candidate] = link
+    try:
+        world, _, _ = await memory.load(candidate, create=False)
+        if not world.ending and links.get(candidate) is link:
+            link.active = True
+            return candidate
+    except KeyError:
+        pass
+    except Exception:
+        log.warning("NOVA pairing read failed")
+    finally:
+        if not link.active and links.get(candidate) is link:
+            del links[candidate]
+    return None
+
+
+async def converse(socket, prompts, link):
+    memory = socket.app.state.memory
+    world, history = World(), []
+    last_update = monotonic()
+    player = None
+    attempts = 0
+    try:
+        while True:
+            prompt = await prompts.receive()
+            if player and links.get(player) is not link:
+                break
+            if re.search(r"\bpair\b", prompt, re.I):
+                if player:
+                    await send(socket, "Your mission is already linked.", link)
+                    continue
+                attempts += 1
+                if attempts > 3:
+                    await send(socket, "Pairing limit reached. Call back to retry.")
+                    continue
+                player = await try_pair(memory, prompt, link)
+                if player:
+                    await send(socket, "Mission linked. I can sense your signal.", link)
+                else:
+                    await send(socket, "Pairing failed. Check your eight digit code.")
+                continue
+
+            try:
+                if player:
+                    try:
+                        world, history, revision = await memory.load(player, create=False)
+                    except KeyError:
+                        break
+                    if world.ending or links.get(player) is not link:
+                        break
+                else:
+                    now = monotonic()
+                    world = evolve(world, now - last_update)
+                    last_update = now
+                started = monotonic()
+                reply, proposed = await respond(prompt, world, history)
+                updated = (history + [
+                    {"role": "user", "content": prompt[:2000]},
+                    {"role": "assistant", "content": reply},
+                ])[-12:]
+                if player:
+                    if links.get(player) is not link:
+                        break
+                    proposed = evolve(proposed, monotonic() - started)
+                    await save(memory, player, proposed, updated, revision)
+                # A failed or stale turn must not leak into the next model context.
+                world, history = proposed, updated
+            except VoiceUnavailable:
+                reply = "My voice service is offline. Continue in your browser."
+            except Exception:
+                log.warning("NOVA response failed")
+                reply = "The signal is unstable. Please try again."
+            await send(socket, reply, link if player else None)
+
+        await send(socket, "This mission has ended. Reconnect to begin again.")
+        return 1000
+    finally:
+        if player and links.get(player) is link:
+            del links[player]
+
 
 @router.websocket("/twilio/relay")
 async def relay(socket: WebSocket):
     token, base = config()
     signature = socket.headers.get("x-twilio-signature", "")
-    if not token or not base.startswith("https://") or not RequestValidator(token).validate(base + "/twilio/relay", {}, signature):
+    if not token or not base.startswith("https://") or not RequestValidator(token).validate(
+        base + "/twilio/relay", {}, signature
+    ):
         await socket.close(code=1008)
         return
     await socket.accept()
-    world = World()
-    history = []
-    last_update = monotonic()
-    player = None
-    attempts = 0
-    words = dict(zip("zero one two three four five six seven eight nine".split(), "0123456789"))
-    memory = socket.app.state.memory
-    try:
-        while True:
-            event = await socket.receive_json()
-            if event.get("type") == "prompt" and event.get("last") is True:
-                prompt = event.get("voicePrompt", "")
-                if not isinstance(prompt, str) or not prompt.strip():
-                    continue
-                if player is None and re.search(r"\bpair\b", prompt, re.I):
-                    attempts += 1
-                    digits = "".join(words.get(w, w) for w in re.findall(r"[a-z]+|[0-9]+", prompt.lower()) if w in words or w.isdigit())
-                    player = redeem(digits) if attempts <= 3 else None
-                    if player:
-                        reply = "Mission linked. I can sense your signal."
-                    else:
-                        reply = "Pairing failed. Check your eight digit code."
-                    await socket.send_json({"type":"text","token":reply,"last":True})
-                    continue
-                if player:
-                    if memory:
-                        world, history, revision = await memory.load(player, create=False)
-                    elif player in sessions:
-                        saved, updated = sessions[player]
-                        world = evolve(saved, max(0, time()-updated))
-                    else:
-                        player = None
-                now = monotonic()
-                if not player:
-                    world = evolve(world, now - last_update)
-                last_update = now
-                previous = world
+    link = VoiceLink()
+    incoming, outgoing = anyio.create_memory_object_stream(4)
+    close_code = None
+    with incoming, outgoing:
+        async with anyio.create_task_group() as group:
+            async def run(worker, channel):
+                nonlocal close_code
                 try:
-                    reply, world = await respond(prompt, world, history)
-                    history = (history + [{"role":"user","content":prompt[:2000]}, {"role":"assistant","content":reply}])[-12:]
-                    if player:
-                        if memory:
-                            await memory.save(player, world, history, revision)
-                        else:
-                            if sessions[player][0] != saved or sessions[player][1] != updated:
-                                raise RuntimeError("Concurrent mission update")
-                            sessions[player] = (world, time())
-                except Exception:
-                    world = previous
-                    logging.getLogger(__name__).warning("NOVA response failed")
-                    reply = "The signal is unstable. Please try again."
-                if player:
-                    voice_activity[player] = time() + min(20, max(1, len(reply.split()) / 2.5))
-                await socket.send_json({"type":"text","token":reply,"last":True})
-    except WebSocketDisconnect:
-        pass
+                    close_code = await worker(socket, channel, link)
+                except WebSocketDisconnect:
+                    pass
+                finally:
+                    group.cancel_scope.cancel()
+
+            group.start_soon(run, receive_prompts, incoming)
+            group.start_soon(run, converse, outgoing)
+    if close_code is not None:
+        await socket.close(code=close_code)

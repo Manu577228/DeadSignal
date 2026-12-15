@@ -1,52 +1,105 @@
 import secrets
+from dataclasses import asdict, dataclass
 from time import time
-from dataclasses import asdict
-from fastapi import APIRouter, Request, HTTPException, Response
+
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
-from simulation import World, evolve, act
+
+from memory import SESSION_SECONDS, GuestMemory
+from simulation import act
 
 router = APIRouter(prefix="/api/mission")
-sessions = {}
-voice_activity = {}
+PAIR_SECONDS = 120
+
+
+@dataclass
+class VoiceLink:
+    # Estimate from reply length only. There is no audio stream in the browser.
+    active: bool = False
+    speaking_until: float = 0
+
+
+# Pairings and live sockets are process-local even when Neon is configured.
+pairings: dict[str, tuple[str, float]] = {}
+links: dict[str, VoiceLink] = {}
+
 
 class Action(BaseModel):
     action: str
     angle: float = 0
 
+
+def revoke_codes(key):
+    now = time()
+    for code, (owner, expiry) in list(pairings.items()):
+        if expiry <= now or owner == key:
+            del pairings[code]
+
+
+def unlink(key):
+    revoke_codes(key)
+    links.pop(key, None)
+
+
+def snapshot(key, world):
+    link = links.get(key) if not world.ending else None
+    return {
+        **asdict(world),
+        "linked": link is not None and link.active,
+        "speaking": link is not None and link.speaking_until > time(),
+    }
+
+
 async def load(request):
     key = request.cookies.get("nova_session")
     if not key or len(key) != 43:
         raise HTTPException(401, "Start a mission first")
-    memory = request.app.state.memory
-    if memory:
-        # Only server-issued, unguessable bearer cookies identify guest missions.
-        try:
-            return key, await memory.load(key, create=False)
-        except KeyError:
-            raise HTTPException(401, "Unknown session")
-    if key not in sessions:
+    try:
+        return key, await request.app.state.memory.load(key, create=False)
+    except KeyError:
+        unlink(key)
         raise HTTPException(401, "Session expired")
-    world, updated = sessions[key]
-    return key, (evolve(world, max(0, time()-updated)), [], 0)
+
+
+async def save(memory, key, world, history, revision):
+    # Both HTTP actions and relay turns use the revision observed before any I/O.
+    await memory.save(key, world, history, revision)
+    if world.ending:
+        unlink(key)
+
 
 @router.post("/start")
 async def start(request: Request, response: Response):
     key = secrets.token_urlsafe(32)
+    previous = request.cookies.get("nova_session")
     memory = request.app.state.memory
-    if memory:
-        await memory.load(key)
-    else:
-        if len(sessions) >= 1000:
+    if isinstance(memory, GuestMemory):
+        # A fresh mission replaces the guest holding this cookie, even at capacity.
+        for expired in memory.prune(previous):
+            unlink(expired)
+        if memory.full:
             raise HTTPException(503, "Guest capacity reached")
-        sessions[key] = (World(), time())
-    response.set_cookie("nova_session", key, httponly=True, samesite="strict",
-                        secure=request.url.scheme == "https", max_age=86400*7)
-    return asdict(World())
+    world, _, _ = await memory.load(key)
+    if previous and not isinstance(memory, GuestMemory):
+        unlink(previous)
+    response.set_cookie(
+        "nova_session", key, httponly=True, samesite="strict",
+        secure=request.url.scheme == "https", max_age=SESSION_SECONDS,
+    )
+    return snapshot(key, world)
+
 
 @router.get("")
-async def state(request: Request):
-    _, (world, _, _) = await load(request)
-    return {**asdict(world), "speaking": voice_activity.get(request.cookies.get("nova_session"), 0) > time()}
+async def state(request: Request, response: Response, restore: bool = False):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        key, (world, _, _) = await load(request)
+    except HTTPException as exc:
+        if restore and exc.status_code == 401:
+            return Response(status_code=204, headers={"Cache-Control": "no-store"})
+        raise
+    return snapshot(key, world)
+
 
 @router.post("/action")
 async def action(request: Request, body: Action):
@@ -57,34 +110,31 @@ async def action(request: Request, body: Action):
         world = act(world, body.action)
     except ValueError as exc:
         raise HTTPException(409, str(exc))
-    memory = request.app.state.memory
-    if memory:
-        try:
-            await memory.save(key, world, history, revision)
-        except RuntimeError:
-            raise HTTPException(409, "Concurrent update; retry")
-    else:
-        sessions[key] = (world, time())
-    return asdict(world)
+    try:
+        await save(request.app.state.memory, key, world, history, revision)
+    except RuntimeError:
+        raise HTTPException(409, "Concurrent update; retry")
+    return snapshot(key, world)
 
-# Pairing codes are process-local; deploy a single worker until moved to PostgreSQL.
-pairings = {}
 
 @router.post("/pair")
 async def pair(request: Request):
-    key, _ = await load(request)
-    now = time()
-    for code, (owner, expiry) in list(pairings.items()):
-        if expiry <= now or owner == key:
-            del pairings[code]
+    key, (world, _, _) = await load(request)
+    if world.ending:
+        raise HTTPException(409, "Mission already concluded")
+    if key in links:
+        raise HTTPException(409, "Telephone already linked")
+    revoke_codes(key)
     if len(pairings) >= 1000:
         raise HTTPException(503, "Pairing capacity reached")
     code = str(secrets.randbelow(90000000) + 10000000)
     while code in pairings:
         code = str(secrets.randbelow(90000000) + 10000000)
-    pairings[code] = (key, now + 120)
-    return {"code": code, "expires_in": 120}
+    pairings[code] = (key, time() + PAIR_SECONDS)
+    return {"code": code, "expires_in": PAIR_SECONDS}
+
 
 def redeem(code):
+    # Consume before any await. A second socket cannot redeem this code.
     entry = pairings.pop(code, None)
     return entry[0] if entry and entry[1] > time() else None
