@@ -1,7 +1,9 @@
+import asyncio
+import logging
 import json
 import os
 
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, APIConnectionError, APIStatusError
 
 from simulation import World, act
 
@@ -47,13 +49,22 @@ async def respond(prompt: str, world: World, history: list):
         raise VoiceUnavailable("AI provider is not configured")
     options = {"base_url": "https://api.groq.com/openai/v1"} if groq_key else {}
     async with AsyncOpenAI(api_key=key, timeout=12, max_retries=0, **options) as client:
-        result = await client.chat.completions.create(
-            model=os.getenv("NOVA_MODEL", "llama-3.3-70b-versatile" if groq_key else "gpt-4o-mini"),
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": SYSTEM + "\nCurrent fictional state: " + str(world)},
-                *history[-12:],
-                {"role": "user", "content": prompt[:2000]},
-            ],
-        )
-    return interpret(result.choices[0].message.content, prompt, world)
+        for attempt in range(2):
+            try:
+                result = await client.chat.completions.create(
+                    model=os.getenv("NOVA_MODEL", "openai/gpt-oss-20b" if groq_key else "gpt-4o-mini"),
+                    response_format={"type": "json_object"},
+                    messages=[
+                        {"role": "system", "content": SYSTEM + "\nCurrent fictional state: " + str(world)},
+                        *history[-12:],
+                        {"role": "user", "content": prompt[:2000]},
+                    ],
+                )
+                return interpret(result.choices[0].message.content, prompt, world)
+            except (ValueError, TypeError, APIConnectionError, APIStatusError) as exc:
+                if isinstance(exc, APIStatusError) and exc.status_code not in (408, 429, 500, 502, 503, 504):
+                    raise
+                logging.getLogger(__name__).warning("NOVA provider attempt %s failed: %s", attempt + 1, type(exc).__name__)
+                if attempt == 1:
+                    raise
+                await asyncio.sleep(0.25)
