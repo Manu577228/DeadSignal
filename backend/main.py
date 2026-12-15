@@ -24,3 +24,6 @@ async def health(request: Request):
             "persistence": "configured" if request.app.state.memory else "disabled"}
 
 app.include_router(voice_router)
+
+from mission import router as mission_router
+app.include_router(mission_router)
