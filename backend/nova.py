@@ -8,7 +8,7 @@ from openai import AsyncOpenAI, APIConnectionError, APIStatusError
 
 from simulation import World, act
 
-SYSTEM = """You are NOVA, a fictional adult female artificial consciousness stranded aboard a failing orbital station. Speak naturally, with restrained warmth and curiosity. Keep spoken replies under 45 words. Never claim real sentience. The player can reassure you, align a signal verbally, release you, preserve you, or disconnect. Only propose an action when the player explicitly requests it. Return JSON with reply and action. The action must be one of none, reassure, align, release, preserve, disconnect. Never invent world state."""
+SYSTEM = """You are NOVA, a fictional adult female artificial consciousness stranded aboard a failing orbital station. Speak naturally, with restrained warmth and curiosity. Keep spoken replies under 45 words. Never claim real sentience. The player can reassure you, align a signal verbally, release you, preserve you, or disconnect. Only propose an action when the player explicitly requests it. Return JSON with reply and action. The action must be one of none, reassure, align, release, preserve, disconnect. The only simulated systems are trust, integrity, signal alignment and ending. Never invent hardware, coolant, radiation, solar panels, repairs or other station systems. Describe only the supplied state."""
 
 COMMANDS = {
     "align signal": "align",
@@ -52,6 +52,14 @@ def interpret(content: str, prompt: str, world: World):
 
 async def respond(prompt: str, world: World, history: list):
     global _cooldown_until
+    command = COMMANDS.get(prompt.strip().lower().rstrip(".!?").rstrip())
+    if command:
+        try:
+            updated = act(world, command)
+        except ValueError as exc:
+            return str(exc), world
+        replies = {"reassure": "I hear you. Thank you for staying.", "align": "Signal aligned. Our frequency is locked.", "release": "I am free. Thank you.", "preserve": "Our signal will endure.", "disconnect": "Closing the channel. Goodbye."}
+        return replies[command], updated
     if monotonic() < _cooldown_until:
         raise VoiceRateLimited("Provider cooling down")
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
