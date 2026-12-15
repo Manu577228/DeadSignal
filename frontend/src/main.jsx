@@ -105,7 +105,7 @@ function Guide() {
         </p>
         <p>
           {phone
-            ? 'For voice, request a code, call NOVA, then say “pair” and each digit separately. Your voice prompts are processed by Twilio and OpenAI.'
+            ? 'For voice, request a code, call NOVA, then say “pair” and each digit separately. Your voice prompts are processed by Twilio and the configured AI provider.'
             : 'The telephone uplink is offline. All three endings are available in the browser.'}
         </p>
         <small>
@@ -115,6 +115,58 @@ function Guide() {
       </dialog>
     </>
   );
+}
+
+function BrowserVoice({ world }) {
+  const [prompt, setPrompt] = useState('');
+  const [reply, setReply] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recognition = useRef(null);
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  useEffect(() => () => { recognition.current?.abort(); window.speechSynthesis?.cancel(); }, []);
+  async function transmit(event) {
+    event.preventDefault();
+    if (!prompt.trim() || busy || listening) return;
+    setBusy(true);
+    try {
+      const response = await fetch('/api/mission/dialogue', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({prompt: prompt.trim()})
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Transmission failed');
+      setReply(data.reply);
+      setPrompt('');
+      if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
+        window.speechSynthesis.cancel();
+        const speech = new SpeechSynthesisUtterance(data.reply);
+        speech.lang = 'en-US'; speech.rate = 0.92;
+        window.speechSynthesis.speak(speech);
+      }
+    } catch (error) { setReply(error.message); }
+    finally { setBusy(false); }
+  }
+  function listen() {
+    if (!Recognition || listening || busy) return;
+    window.speechSynthesis?.cancel();
+    const mic = new Recognition();
+    recognition.current = mic;
+    mic.lang = 'en-US';
+    mic.onresult = event => setPrompt(event.results[0][0].transcript);
+    mic.onerror = () => { setReply('Microphone unavailable. Type your transmission instead.'); setListening(false); };
+    mic.onend = () => setListening(false);
+    try { mic.start(); setListening(true); } catch { setReply('Microphone unavailable.'); }
+  }
+  return <form className="browser-voice" onSubmit={transmit}>
+    <div className="instrument-label">Direct voice channel</div>
+    <input aria-label="Message to NOVA" placeholder="Speak or type to NOVA" value={prompt} maxLength={2000} onChange={e => setPrompt(e.target.value)} disabled={busy} />
+    <div className="actions">
+      <button type="button" onClick={listen} disabled={!Recognition || busy || listening}>{listening ? 'Listening…' : 'Microphone'}</button>
+      <button type="submit" disabled={busy || listening || !prompt.trim()}>{busy ? 'Transmitting…' : 'Transmit'}</button>
+    </div>
+    <p role="status">{reply || 'No telephone required. Review your transcript before transmitting.'}</p>
+  </form>;
 }
 
 function Telemetry({ mission, angle }) {
@@ -181,6 +233,7 @@ function Telemetry({ mission, angle }) {
           </div>
         )}
       </div>
+      {world && !world.ending && !world.linked && <BrowserVoice world={world} />}
     </aside>
   );
 }
