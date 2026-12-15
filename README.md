@@ -14,7 +14,11 @@
 
 **Hackathon project · Interactive science fiction meets stateful conversational AI**
 
-`Twilio` · `ConversationRelay` · `Voice AI` · `Groq` · `Three.js` · `GLSL` · `MediaPipe` · `FastAPI` · `Neon` · `Interactive storytelling`
+A cinematic, voice-first AI NPC experience where conversations, hand gestures and meaningful choices shape NOVA’s fate in a persistent science-fiction world. Powered by Twilio ConversationRelay, Groq, Three.js, MediaPipe and Neon.
+
+**Topics**
+
+[`twilio`](https://github.com/topics/twilio) · [`conversationrelay`](https://github.com/topics/conversationrelay) · [`voice-ai`](https://github.com/topics/voice-ai) · [`ai-npc`](https://github.com/topics/ai-npc) · [`conversational-ai`](https://github.com/topics/conversational-ai) · [`groq`](https://github.com/topics/groq) · [`gpt-oss`](https://github.com/topics/gpt-oss) · [`orpheus`](https://github.com/topics/orpheus) · [`threejs`](https://github.com/topics/threejs) · [`glsl`](https://github.com/topics/glsl) · [`webgl`](https://github.com/topics/webgl) · [`mediapipe`](https://github.com/topics/mediapipe) · [`computer-vision`](https://github.com/topics/computer-vision) · [`fastapi`](https://github.com/topics/fastapi) · [`react`](https://github.com/topics/react) · [`neon`](https://github.com/topics/neon) · [`postgresql`](https://github.com/topics/postgresql) · [`interactive-storytelling`](https://github.com/topics/interactive-storytelling) · [`science-fiction`](https://github.com/topics/science-fiction) · [`hackathon`](https://github.com/topics/hackathon)
 
 **Live experience:** https://dead-signal-nova.onrender.com
 
