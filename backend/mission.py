@@ -19,7 +19,10 @@ async def load(request):
     memory = request.app.state.memory
     if memory:
         # Only server-issued, unguessable bearer cookies identify guest missions.
-        return key, await memory.load(key)
+        try:
+            return key, await memory.load(key, create=False)
+        except KeyError:
+            raise HTTPException(401, "Unknown session")
     if key not in sessions:
         raise HTTPException(401, "Session expired")
     world, updated = sessions[key]
