@@ -1,5 +1,19 @@
 <div align="center">
 
+### LIVE TWILIO PHONE NUMBER
+
+# **+1 (747) 966-3309**
+
+**United States (+1) · Voice calls to NOVA**
+
+**Shared Twilio number · SMS notifications are part of STERILE OS**
+
+</div>
+
+---
+
+<div align="center">
+
 <img src="docs/readme/hero.svg" width="100%" alt="DEAD SIGNAL, the last frequency. A voice-first NPC you can phone. The model can talk, only the rules can act.">
 
 <br>
