@@ -2,11 +2,9 @@
 
 ### LIVE TWILIO PHONE NUMBER
 
-# **+1 (747) 966-3309**
+# **+1 (216) 247-0908**
 
 **United States (+1) · Voice calls to NOVA**
-
-**Shared Twilio number · SMS notifications are part of STERILE OS**
 
 </div>
 
